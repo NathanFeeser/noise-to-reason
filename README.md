@@ -1,0 +1,82 @@
+# LLM Atlas
+
+An interactive, visual guide to how modern large language models (LLMs) are built. You train a real (tiny) model on your laptop, and every chart and 3D scene in the guide is drawn from that model's actual weights and activations.
+
+The model goes through the same stages a frontier model does:
+
+| stage | what happens | in our run |
+|---|---|---|
+| data | generate the TinyWorld corpus (stories, facts, sums) | 60k docs, 2.2M tokens |
+| tokenizer | train byte-level BPE (byte-pair encoding) | 512 tokens + 4 special |
+| pretraining | next-token prediction | ~800k params, 2,500 steps, 10M tokens; validation loss 6.28 → 0.65 |
+| SFT (supervised fine-tuning) | imitate example chat transcripts | facts and 2-number sums 100% on a fixed eval set (the fact questions also appear in training) |
+| RL (reinforcement learning) with GRPO (group relative policy optimization) | sample answers, reward the correct ones (checked by a program) | 3-number sums 49% → 78% (greedy); but the written equation becomes *less* faithful (valid work 44% → 22%), a small case of reward hacking that the RL chapter explains |
+
+The model architecture is current (2025–2026 style), not GPT-2:
+- RMSNorm (root-mean-square normalization) in a pre-norm layout
+- RoPE (rotary position embeddings)
+- GQA (grouped-query attention)
+- QK-norm (normalizing queries and keys)
+- SwiGLU MLPs (the gated feed-forward layer used by most current models)
+- tied embeddings
+- Muon + AdamW optimizers on a warmup–stable–decay learning-rate schedule
+
+## Run it
+
+You need Python 3.10+ with PyTorch, FastAPI and Uvicorn.
+
+```bash
+pip install -r requirements.txt
+python -m llm.pipeline        # trains everything into runs/default (about 5–6 min on an M-series Mac)
+python -m llm.server          # opens http://localhost:8000
+```
+
+You can also start the server first and press **Train** in the Training Lab page.
+
+## Host it
+
+The guide can be hosted read-only so others can use it: a container (`Dockerfile`) in public mode, on Google Cloud Run's
+free tier. Full steps, settings, costs and how to take it down are in [docs/DEPLOY.md](docs/DEPLOY.md). In short:
+
+```bash
+brew install --cask gcloud-cli && gcloud auth login
+scripts/deploy_cloudrun.sh YOUR-PROJECT-ID      # a Google Cloud project with billing turned on
+```
+
+## Chapters
+
+0. The map
+1. Text → tokens
+2. Tokens → vectors (3D embedding space through training)
+3. Attention (live heatmaps, a step-by-step softmax that matches PyTorch, RoPE)
+4. MLPs & neurons (neuron grid, top-activating contexts, mixture of experts)
+5. Trace a forward pass, in 3D
+6. Logits, softmax & sampling (temperature / top-k / top-p / min-p on real distributions)
+7. Loss & gradient descent (3D optimizer race, backprop by hand, Muon)
+8. Trace one training step (real gradients, 3D gradient flow)
+9. Pretraining (curves, checkpoint time travel, scaling-law calculator)
+10. Supervised fine-tuning (loss masking, before/after)
+11. Preferences: RLHF & DPO (in-browser DPO toy)
+12. RL with verifiable rewards: GRPO (group advantages, pass rates, live rollouts)
+13. Inference & serving (KV cache, speculative decoding, quantization)
+14. The frontier, December 2026 (sourced; see `docs/research-2026-12.md`)
+
+The guide also has a Training Lab, a Glossary (every acronym is defined and hover-linked) and a Library of courses, books, code and papers.
+
+## Code map
+
+```
+llm/data.py        TinyWorld generator, chat data, the arithmetic verifier (RL reward)
+llm/tokenizer.py   byte-level BPE
+llm/model.py       the transformer, with trace=True hooks for every intermediate tensor
+llm/optim.py       Muon, AdamW groups, WSD schedule
+llm/infer.py       KV-cache generation, sampling filters, batched group sampling
+llm/pipeline.py    pretrain → SFT → GRPO, checkpoints + metrics in runs/<name>/
+llm/server.py      local API used by the web app
+web/               static front end (vanilla JS modules, Three.js, KaTeX; vendored, no build step)
+```
+
+## Notes
+
+- Everything runs locally and offline. Three.js and KaTeX are vendored in `web/vendor/` under their MIT licenses.
+- To publish the guide as a static site later, export the traces to JSON (the API responses are already plain JSON) or run the tiny model in the browser with ONNX Runtime Web.

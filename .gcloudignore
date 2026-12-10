@@ -1,0 +1,11 @@
+# What `gcloud run deploy --source .` uploads to Cloud Build (mirrors .dockerignore).
+# Without this file gcloud would fall back to .gitignore, which leaves out runs/ (the trained model).
+.gcloudignore
+.claude
+.git
+docs
+runs/*
+!runs/default
+**/__pycache__
+**/*.pyc
+.DS_Store

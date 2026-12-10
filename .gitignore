@@ -1,0 +1,7 @@
+# training runs: only the shipped, trained `default` run is versioned (the deploy and the guide read it)
+runs/*
+!runs/default/
+__pycache__/
+*.pyc
+.DS_Store
+.claude/
