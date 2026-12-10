@@ -1,8 +1,8 @@
-# LLM Atlas as a hosted, read-only guide (Hugging Face Spaces, Docker SDK, or any container host).
+# Noise to Reason as a hosted, read-only guide (Hugging Face Spaces, Docker SDK, or any container host).
 # The tiny model runs on the CPU, so no GPU is needed.
 #
-#   docker build -t llm-atlas .
-#   docker run --rm -p 7860:7860 llm-atlas      # then open http://localhost:7860
+#   docker build -t noise-to-reason .
+#   docker run --rm -p 7860:7860 noise-to-reason    # then open http://localhost:7860
 FROM python:3.12-slim
 
 # Spaces run the container as user 1000; give it a home and own the app folder

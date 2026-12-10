@@ -7,7 +7,7 @@ export default {
   async render(root) {
     const s = state.status || {};
     root.innerHTML = html`
-<div class="kicker">LLM Atlas · a visual, runnable guide</div>
+<div class="kicker">Noise to Reason · a visual, runnable guide</div>
 <h1>Build a language model,<br>from random noise to reasoning.</h1>
 <p class="lede">You will take apart a real (tiny) ${T('llm')}, small enough to train on a laptop, watch it go from gibberish to fluent text,
 teach it to chat, and then use reinforcement learning to make its answers <i>more correct</i>.

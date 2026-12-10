@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish LLM Atlas to Google Cloud Run (read-only public mode, CPU only).
+# Publish Noise to Reason to Google Cloud Run (read-only public mode, CPU only).
 #
 #   brew install --cask gcloud-cli
 #   gcloud auth login
@@ -10,7 +10,7 @@
 set -euo pipefail
 PROJECT="${1:?usage: scripts/deploy_cloudrun.sh PROJECT-ID [REGION]}"
 REGION="${2:-us-central1}"   # us-central1, us-east1 and us-west1 are in the free tier's region list
-SERVICE=llm-atlas
+SERVICE=llm-atlas   # the original name; kept because noisetoreason.com is mapped to this service
 cd "$(dirname "$0")/.."
 
 gcloud config set project "$PROJECT" >/dev/null

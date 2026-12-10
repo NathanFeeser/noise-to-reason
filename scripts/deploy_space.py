@@ -1,10 +1,10 @@
 """
-Publish LLM Atlas to a Hugging Face Space (Docker SDK). The Space builds the Dockerfile and serves
+Publish Noise to Reason to a Hugging Face Space (Docker SDK). The Space builds the Dockerfile and serves
 the guide read-only, with the trained `default` run.
 
     pip install huggingface_hub
     hf auth login                                   # paste a token with "write" access
-    python scripts/deploy_space.py YOUR-NAME/llm-atlas
+    python scripts/deploy_space.py YOUR-NAME/noise-to-reason
 
 The first run creates the Space (public). Later runs replace its files with your current ones, in one commit.
 No git or git-lfs needed: the checkpoints (~95 MB) are uploaded as large files by huggingface_hub.
@@ -21,7 +21,7 @@ SKIP_PARTS = {"__pycache__", ".DS_Store"}
 
 # Hugging Face reads the Space's settings from the YAML block at the top of its README
 SPACE_HEADER = """---
-title: LLM Atlas
+title: Noise to Reason
 emoji: 🧭
 colorFrom: indigo
 colorTo: blue
@@ -47,7 +47,7 @@ def files_to_upload() -> list[Path]:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("space", help="YOUR-NAME/SPACE-NAME, e.g. someone/llm-atlas")
+    ap.add_argument("space", help="YOUR-NAME/SPACE-NAME, e.g. someone/noise-to-reason")
     ap.add_argument("--private", action="store_true", help="create the Space as private (only you can see it)")
     ap.add_argument("--dry-run", action="store_true", help="list what would be uploaded, upload nothing")
     a = ap.parse_args()
@@ -72,7 +72,7 @@ def main():
     keep = {op.path_in_repo for op in ops} | {".gitattributes"}
     ops += [CommitOperationDelete(path_in_repo=p) for p in api.list_repo_files(a.space, repo_type="space") if p not in keep]
 
-    api.create_commit(a.space, repo_type="space", operations=ops, commit_message="Deploy LLM Atlas")
+    api.create_commit(a.space, repo_type="space", operations=ops, commit_message="Deploy Noise to Reason")
     print(f"done: https://huggingface.co/spaces/{a.space}  (the first build takes a few minutes)")
 
 

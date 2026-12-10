@@ -1,4 +1,6 @@
-# LLM Atlas
+# Noise to Reason
+
+Live at **https://noisetoreason.com**.
 
 An interactive, visual guide to how modern large language models (LLMs) are built. You train a real (tiny) model on your laptop, and every chart and 3D scene in the guide is drawn from that model's actual weights and activations.
 

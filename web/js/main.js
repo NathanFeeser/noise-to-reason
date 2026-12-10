@@ -95,7 +95,7 @@ async function route() {
   nav.innerHTML = `${prev ? `<a href="#/${prev[0]}"><small>← previous</small>${TITLES[prev[0]]}</a>` : '<span></span>'}${next ? `<a href="#/${next[0]}" style="text-align:right"><small>next →</small>${TITLES[next[0]]}</a>` : ''}`;
   root.append(nav);
   renderMath(root);
-  document.title = `${TITLES[known]} — LLM Atlas`;
+  document.title = `${TITLES[known]} — Noise to Reason`;
   if (arg && mod?.default.focus) requestAnimationFrame(() => { if (gen === routeGen) mod.default.focus(page, arg); });
 }
 

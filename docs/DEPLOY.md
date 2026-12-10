@@ -1,4 +1,4 @@
-# Deploying LLM Atlas
+# Deploying Noise to Reason
 
 The hosted guide is the same app you run locally, packaged as a container (`Dockerfile`) and started in
 **public mode** (`ATLAS_PUBLIC=1`):
@@ -14,8 +14,8 @@ We host it on **Google Cloud Run**, which is free within its monthly allowance.
 This needs Docker Desktop running.
 
 ```bash
-docker build -t llm-atlas .
-docker run --rm -p 7860:7860 llm-atlas
+docker build -t noise-to-reason .
+docker run --rm -p 7860:7860 noise-to-reason
 ```
 
 Open http://localhost:7860. The welcome page should say "You are reading the hosted copy".
@@ -29,7 +29,7 @@ Open http://localhost:7860. The welcome page should say "You are reading the hos
    ```
 2. Create a project just for the guide. Project IDs are unique across all of Google Cloud, so pick your own:
    ```bash
-   gcloud projects create YOUR-PROJECT-ID --name="LLM Atlas"
+   gcloud projects create YOUR-PROJECT-ID --name="Noise to Reason"
    ```
 3. Turn on billing for it at `https://console.cloud.google.com/billing/linkedaccount?project=YOUR-PROJECT-ID`.
    Cloud Run's free allowance only applies to projects with billing on.
@@ -55,6 +55,9 @@ version and switches traffic to it when it's ready.
 
 ## Settings
 
+The Cloud Run service is still called `llm-atlas`, the project's original name. It keeps that name because the domain is
+mapped to it: a rename would mean a new service and a new domain mapping. Visitors never see this name.
+
 The script sets these flags on the Cloud Run service:
 
 | setting | value | why |
@@ -75,6 +78,32 @@ gcloud run services update llm-atlas --region us-central1 --update-env-vars KEY=
 | `ATLAS_SOURCE_URL` | none | link to the code (for example a GitHub repository), shown in the Training Lab and on the welcome page |
 | `ATLAS_RATE_PER_MIN` | 240 | API requests allowed per visitor per minute |
 | `ATLAS_TORCH_THREADS` | 1 | PyTorch CPU threads per request (1 is fastest for this tiny model) |
+
+## Custom domain
+
+The live site is at **https://noisetoreason.com**. The domain is registered at Spaceship, and `www.` points to the same
+service. Cloud Run's domain mapping costs nothing extra, and Google issues and renews the HTTPS certificate. Domain mapping
+is a Preview feature, available only in some regions, us-central1 among them.
+
+Steps used, once per domain:
+
+1. **Prove ownership.** Run `gcloud domains verify noisetoreason.com`. It opens Google Search Console, which gives a
+   `google-site-verification=…` TXT record. Add it at the registrar with host `@`, then click Verify. Use the same Google
+   account as `gcloud`, and keep the TXT record afterwards.
+2. **Map the domain to the service.** This needs the gcloud beta commands (`gcloud components install beta`):
+   ```bash
+   gcloud beta run domain-mappings create --service llm-atlas --domain noisetoreason.com --region us-central1
+   gcloud beta run domain-mappings create --service llm-atlas --domain www.noisetoreason.com --region us-central1
+   ```
+3. **Add the DNS records it prints at the registrar,** after deleting any default parking records:
+   - for `@`: A `216.239.32.21`, `216.239.34.21`, `216.239.36.21`, `216.239.38.21`, and AAAA `2001:4860:4802:32::15`, `…:34::15`, `…:36::15`, `…:38::15`;
+   - for `www`: CNAME `ghs.googlehosted.com.`
+4. **Wait for the certificate.** It is issued 15 minutes to a few hours after the records are visible. Check with:
+   ```bash
+   gcloud beta run domain-mappings describe --domain noisetoreason.com --region us-central1 --format 'yaml(status.conditions)'
+   ```
+
+Redeploys keep the mapping; nothing needs redoing.
 
 ## Checking on it
 
@@ -97,6 +126,7 @@ console (Artifact Registry → `cloud-run-source-deploy`).
 ## Taking it down
 
 ```bash
+gcloud beta run domain-mappings delete --domain noisetoreason.com --region us-central1      # and www.noisetoreason.com
 gcloud run services delete llm-atlas --region us-central1
 gcloud artifacts repositories delete cloud-run-source-deploy --location us-central1   # the stored images
 ```

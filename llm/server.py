@@ -31,10 +31,10 @@ from .pipeline import RUNS, Run
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
-app = FastAPI(title="LLM Atlas")
+app = FastAPI(title="Noise to Reason")
 
 PUBLIC = os.environ.get("ATLAS_PUBLIC", "").lower() in ("1", "true", "yes")
-SPACE_ID = os.environ.get("SPACE_ID")  # set by Hugging Face Spaces, e.g. "someone/llm-atlas"
+SPACE_ID = os.environ.get("SPACE_ID")  # set by Hugging Face Spaces, e.g. "someone/noise-to-reason"
 SOURCE_URL = os.environ.get("ATLAS_SOURCE_URL") or (f"https://huggingface.co/spaces/{SPACE_ID}/tree/main" if SPACE_ID else None)
 RATE_PER_MIN = int(os.environ.get("ATLAS_RATE_PER_MIN", "240"))
 if PUBLIC:  # a shared small machine: keep each request from grabbing every core
