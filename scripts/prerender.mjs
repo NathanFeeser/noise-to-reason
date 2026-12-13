@@ -37,6 +37,7 @@ globalThis.document = { compatMode: 'CSS1Compat', createElement: () => ({ style:
 const katex = createRequire(import.meta.url)(path.join(WEB, 'vendor/katex/katex.min.js'));
 const { PAGES, SITE, toPath } = await import(url('js/pages.js'));
 const { GLOSSARY, resetTerms } = await import(url('js/glossary.js'));
+const { TERM_SLUG, TERM_TOOL, termPath } = await import(url('js/term-slugs.js'));
 const { state } = await import(url('js/api.js'));
 const { resolveSource, codeBlock, esc } = await import(url('js/ui.js'));
 
@@ -80,7 +81,7 @@ function glossaryPage() {
   const entries = Object.entries(GLOSSARY).sort((a, b) => a[1].short.toLowerCase().localeCompare(b[1].short.toLowerCase()));
   return `<div class="kicker">Workbench</div><h1>Glossary</h1>
 <p class="lede">Every acronym and term used in this guide. ${entries.length} entries.</p>
-${entries.map(([k, g]) => `<div class="glossary-entry" id="g-${k}"><h3>${esc(g.short)}${g.full && g.full.toLowerCase() !== g.short.toLowerCase() ? `<small>${esc(g.full)}</small>` : ''}</h3><p>${esc(g.def)}</p>${g.link ? `<p><a href="${g.link}" rel="noopener">Learn more →</a></p>` : ''}</div>`).join('\n')}`;
+${entries.map(([k, g]) => `<div class="glossary-entry" id="g-${k}"><h3>${esc(g.short)}${g.full && g.full.toLowerCase() !== g.short.toLowerCase() ? `<small>${esc(g.full)}</small>` : ''}</h3><p>${esc(g.def)}</p>${TERM_SLUG[k] || TERM_TOOL[k] ? `<p><a href="/${termPath(k)}">Full page with a live demo →</a></p>` : ''}${g.link ? `<p><a href="${g.link}" rel="noopener">Learn more →</a></p>` : ''}</div>`).join('\n')}`;
 }
 
 function codePage() {
@@ -106,7 +107,8 @@ for (const p of PAGES) {
   }
 }
 const glossary = Object.fromEntries(Object.entries(GLOSSARY).map(([k, g]) => [k, { short: g.short, full: g.full, def: g.def }]));
-const out = JSON.stringify({ site: SITE, order: PAGES.map(p => p.id), pages, glossary }, null, 1) + '\n';
+const moved = Object.fromEntries(Object.keys(GLOSSARY).filter(k => (TERM_SLUG[k] || TERM_TOOL[k]) && termPath(k) !== `glossary/${k}`).map(k => [k, '/' + termPath(k)]));  // old /glossary/<key> addresses
+const out = JSON.stringify({ site: SITE, order: PAGES.map(p => p.id), pages, glossary, moved }, null, 1) + '\n';
 
 if (process.argv.includes('--check')) {
   const ok = existsSync(OUT) && readFileSync(OUT, 'utf8') === out;

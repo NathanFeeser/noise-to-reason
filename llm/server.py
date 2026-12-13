@@ -23,7 +23,7 @@ from pathlib import Path
 
 import torch
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -734,7 +734,9 @@ def render_page(pid: str, rest: str = "") -> HTMLResponse:
     pg = sub or top
     title = f"{name}: {pg['seo']}" if pid == "welcome" else f"{pg['seo']} | {name}"
     desc, canon = pg["desc"], SITE_URL + pg["path"]
-    term = d["glossary"].get(rest) if pid == "glossary" else None
+    if pid == "glossary" and rest in d.get("moved", {}):  # a term that now has its own page (or a tool page)
+        return RedirectResponse(d["moved"][rest], status_code=301)
+    term = d["glossary"].get(rest) if pid == "glossary" and not sub else None
     if term:  # /glossary/kv_cache: same page, scrolled to the term; say so in the title
         full = term["full"] if term["full"].lower() != term["short"].lower() else ""
         title = f"What is {term['short']}{f' ({full})' if full else ''}? | {name} glossary"

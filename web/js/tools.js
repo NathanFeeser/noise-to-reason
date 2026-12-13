@@ -234,7 +234,7 @@ ${src('llm/model.py', 'GPT.forward', { open: true, from: 'x = self.embed(idx)', 
   {
     slug: 'speculative-decoding-calculator', chapter: 'inference', model: false, slots: 1,
     title: 'Speculative decoding calculator',
-    seo: 'Speculative decoding speed-up calculator',
+    seo: 'Speculative decoding explained, with a speed-up calculator',
     desc: 'Estimate the speed-up from speculative decoding from three numbers: how often the big model accepts a drafted token, how many tokens are drafted per round, and how cheap the draft model is.',
     lede: 'Speculative decoding lets a cheap model guess several tokens and the big model check them all in one pass. The speed-up depends on <b>how often the guesses are accepted</b>, <b>how many are drafted</b>, and <b>how cheap the drafter is</b>.',
     mount: async (a) => (await import('./chapters/inference.js')).specWidget(a),

@@ -3,6 +3,8 @@
 // ("supervised fine-tuning (SFT)"), later uses render the short form; all show a hover
 // definition and link to the Glossary page.
 
+import { termPath, TERM_SLUG, TERM_TOOL } from './term-slugs.js';
+
 export const GLOSSARY = {
   // ---------------------------------------------------------------- basics
   llm: { short: 'LLM', full: 'large language model', def: 'A neural network, almost always a decoder-only transformer, trained to predict the next token of text. "Large" usually means billions of parameters trained on trillions of tokens.', link: 'https://www.3blue1brown.com/lessons/gpt' },
@@ -212,7 +214,7 @@ export function T(key, label) {
     } else text = g.short;
   }
   seen.add(key);
-  return `<a class="term" href="#/glossary/${key}" data-term="${key}">${text}</a>`;
+  return `<a class="term" href="#/${termPath(key)}" data-term="${key}">${text}</a>`;
 }
 
 export function installTooltips() {
@@ -231,7 +233,7 @@ export function installTooltips() {
     const g = GLOSSARY[a.dataset.term];
     if (!g) return;
     const title = g.full && g.full.toLowerCase() !== g.short.toLowerCase() ? `${g.short} — ${g.full}` : g.full;
-    tip.innerHTML = `<b>${title}</b>${g.def}<div class="tt-more">Click for the glossary${g.link ? ' · has a deeper link' : ''}</div>`;
+    tip.innerHTML = `<b>${title}</b>${g.def}<div class="tt-more">${TERM_SLUG[a.dataset.term] ? 'Click for the full page, with a live demo' : TERM_TOOL[a.dataset.term] ? 'Click for its tool page' : `Click for the glossary${g.link ? ' · has a deeper link' : ''}`}</div>`;
     const r = a.getBoundingClientRect();
     tip.classList.add('show');
     const tw = tip.offsetWidth, th = tip.offsetHeight;

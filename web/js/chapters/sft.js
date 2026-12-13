@@ -95,37 +95,9 @@ ${deeper([
     const sftCks = checkpoints('sft');
     if (!sftCks.length) { root.querySelector('#w-before').append(h(`<div class="empty">No SFT checkpoints yet. Run the SFT stage in the <a href="#/lab">Training Lab</a>.</div>`)); return; }
     // before / after
-    const wb = widget('Same question, two models', 'Left: the pretrained base model, fed the chat template it has never seen. Right: after SFT.');
-    root.querySelector('#w-before').append(wb.el);
-    const qs = ['What does a duck say?', 'What is the opposite of fast?', 'Hi!', 'Zoe has a pink kite. What color is the kite?'];
-    const grid = h(`<div class="grid2"></div>`);
-    wb.body.append(grid);
-    const base = latest('pretrain'), sft = latest('sft');
-    const L = h(`<div><div class="pill stage-pretrain">base model (pretrain)</div><div class="samples" style="margin-top:8px"></div></div>`);
-    const R = h(`<div><div class="pill stage-sft">after SFT</div><div class="samples" style="margin-top:8px"></div></div>`);
-    grid.append(L, R);
-    for (const q of qs) {
-      const [a, b] = await Promise.all([
-        post('/api/generate', { prompt: q, ckpt: base, chat: true, temperature: 0, max_new: 30, record: false }),
-        post('/api/generate', { prompt: q, ckpt: sft, chat: true, temperature: 0, max_new: 40, record: false }),
-      ]);
-      L.querySelector('.samples').append(h(`<div class="sample"><span class="p">${esc(q)} →</span> <span class="c">${esc(a.text)}</span></div>`));
-      R.querySelector('.samples').append(h(`<div class="sample good"><span class="p">${esc(q)} →</span> <span class="c">${esc(b.text)}</span></div>`));
-    }
+    await beforeAfterWidget(root.querySelector('#w-before'));
     // mask
-    const wm = widget('The loss mask, token by token', 'Each chip is an input position; the → label under it is the token it must predict. Bright positions count toward the loss: their targets are the assistant’s reply plus &lt;|end|&gt;. Faded positions are context only.');
-    root.querySelector('#w-mask').append(wm.el);
-    const ex = '<|bos|><|user|>What is 27 + 18 + 36?<|assistant|>27 + 18 + 36 = 45 + 36 = 81.<|end|>';
-    const tk = (await post('/api/tokenize', { text: ex })).tokens;
-    const ai = tk.findIndex(t => t.text === '<|assistant|>');
-    const row = h(`<div class="toks" style="gap:4px"></div>`);
-    tk.slice(0, -1).forEach((t, i) => {
-      const on = i >= ai;
-      row.append(h(`<span style="display:inline-flex;flex-direction:column;align-items:center;opacity:${on ? 1 : 0.35}">
-        <span class="tok ${t.text.startsWith('<|') ? 'special' : ''}" style="${t.text.startsWith('<|') ? '' : `background:${on ? '#4ade80' : '#2a3550'};color:${on ? '#000' : '#cbd5e1'}`}">${vis(t.text)}</span>
-        <span style="font-size:10px;color:var(--muted);font-family:var(--mono)">→${vis(tk[i + 1].text)}</span></span>`));
-    });
-    wm.body.append(row);
+    await lossMaskWidget(root.querySelector('#w-mask'));
     // curves
     const hist = (await get('/api/history')).sft;
     if (hist) {
@@ -150,7 +122,7 @@ ${deeper([
     // chat
     const wch = widget('Chat with it', 'Pick any SFT or RL checkpoint. It knows animals, colors, opposites, sums and short stories, and nothing else.');
     root.querySelector('#w-chat').append(wch.el);
-    let ck = sft;
+    let ck = latest('sft');
     const tl = ckptTimeline({ stages: ['sft', 'rl'], value: ck, onChange: (id) => { ck = id; } });
     const inp = h(`<input type="text" value="What does a lion eat?" style="flex:1">`), go = h(`<button class="primary">Send</button>`);
     const log = h(`<div class="samples" style="margin-top:12px"></div>`);
@@ -163,3 +135,39 @@ ${deeper([
     go.onclick = send; inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
   },
 };
+
+export async function beforeAfterWidget(el) {
+    const wb = widget('Same question, two models', 'Left: the pretrained base model, fed the chat template it has never seen. Right: after SFT.');
+    el.append(wb.el);
+    const qs = ['What does a duck say?', 'What is the opposite of fast?', 'Hi!', 'Zoe has a pink kite. What color is the kite?'];
+    const grid = h(`<div class="grid2"></div>`);
+    wb.body.append(grid);
+    const base = latest('pretrain'), sft = latest('sft');
+    const L = h(`<div><div class="pill stage-pretrain">base model (pretrain)</div><div class="samples" style="margin-top:8px"></div></div>`);
+    const R = h(`<div><div class="pill stage-sft">after SFT</div><div class="samples" style="margin-top:8px"></div></div>`);
+    grid.append(L, R);
+    for (const q of qs) {
+      const [a, b] = await Promise.all([
+        post('/api/generate', { prompt: q, ckpt: base, chat: true, temperature: 0, max_new: 30, record: false }),
+        post('/api/generate', { prompt: q, ckpt: sft, chat: true, temperature: 0, max_new: 40, record: false }),
+      ]);
+      L.querySelector('.samples').append(h(`<div class="sample"><span class="p">${esc(q)} →</span> <span class="c">${esc(a.text)}</span></div>`));
+      R.querySelector('.samples').append(h(`<div class="sample good"><span class="p">${esc(q)} →</span> <span class="c">${esc(b.text)}</span></div>`));
+    }
+}
+
+export async function lossMaskWidget(el) {
+    const wm = widget('The loss mask, token by token', 'Each chip is an input position; the → label under it is the token it must predict. Bright positions count toward the loss: their targets are the assistant’s reply plus &lt;|end|&gt;. Faded positions are context only.');
+    el.append(wm.el);
+    const ex = '<|bos|><|user|>What is 27 + 18 + 36?<|assistant|>27 + 18 + 36 = 45 + 36 = 81.<|end|>';
+    const tk = (await post('/api/tokenize', { text: ex })).tokens;
+    const ai = tk.findIndex(t => t.text === '<|assistant|>');
+    const row = h(`<div class="toks" style="gap:4px"></div>`);
+    tk.slice(0, -1).forEach((t, i) => {
+      const on = i >= ai;
+      row.append(h(`<span style="display:inline-flex;flex-direction:column;align-items:center;opacity:${on ? 1 : 0.35}">
+        <span class="tok ${t.text.startsWith('<|') ? 'special' : ''}" style="${t.text.startsWith('<|') ? '' : `background:${on ? '#4ade80' : '#2a3550'};color:${on ? '#000' : '#cbd5e1'}`}">${vis(t.text)}</span>
+        <span style="font-size:10px;color:var(--muted);font-family:var(--mono)">→${vis(tk[i + 1].text)}</span></span>`));
+    });
+    wm.body.append(row);
+}

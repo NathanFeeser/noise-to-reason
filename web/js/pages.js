@@ -3,6 +3,8 @@
 //   title: short name for the sidebar        seo: the <title> shown in search results
 //   desc:  the meta description (what a search result or a shared link shows under the title)
 import { TOOLS } from './tools.js';
+import { TERMS } from './terms.js';
+import { TERM_SLUG } from './term-slugs.js';
 
 export const SITE = { name: 'Noise to Reason', url: 'https://noisetoreason.com', tagline: 'a visual guide to language models' };
 
@@ -65,7 +67,8 @@ export const PAGES = [
     desc: 'The full Python source of the model, tokenizer, optimizers and the pretraining, fine-tuning and GRPO loops, browsable in the page.' },
   { id: 'glossary', part: 'Workbench', title: 'Glossary',
     seo: 'LLM glossary: every term in the guide, defined',
-    desc: 'Plain-language definitions of the terms used in modern language-model work, from attention and BPE to GRPO, KV cache, Muon and RLVR.' },
+    desc: 'Plain-language definitions of the terms used in modern language-model work, from attention and BPE to GRPO, KV cache, Muon and RLVR.',
+    subs: TERMS.map(t => ({ slug: TERM_SLUG[t.key], title: t.title, seo: t.seo, desc: t.desc })) },
   { id: 'library', part: 'Workbench', title: 'Library & books',
     seo: 'The best courses, books and papers for learning how LLMs work',
     desc: 'Where to go after this guide: courses, books, code and papers on building, training and understanding large language models.' },

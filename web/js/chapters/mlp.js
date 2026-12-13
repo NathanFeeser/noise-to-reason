@@ -100,15 +100,7 @@ ${deeper([
 ])}
 `;
     // activation-function plot (no model needed)
-    const wa = widget('Nonlinearities', 'ReLU (2010s default), GELU (GPT-2/BERT), SiLU (the gate in SwiGLU, used by most current LLMs; Gemma gates with GELU instead).');
-    root.querySelector('#w-act').append(wa.el);
-    const xs = Array.from({ length: 121 }, (_, i) => -6 + i * 0.1);
-    const sig = (x) => 1 / (1 + Math.exp(-x));
-    wa.body.append(lineChart({ height: 200, xlabel: 'x', series: [
-      { name: 'ReLU', x: xs, y: xs.map(x => Math.max(0, x)), color: '#93a0b6' },
-      { name: 'GELU', x: xs, y: xs.map(x => 0.5 * x * (1 + Math.tanh(0.7978845608 * (x + 0.044715 * x ** 3)))), color: '#9b8cff', dash: '5 4' },
-      { name: 'SiLU = x·σ(x)', x: xs, y: xs.map(x => x * sig(x)), color: '#5cc8ff', width: 2.5 },
-    ], ymin: -1, ymax: 6 }));
+    activationWidget(root.querySelector('#w-act'));
     if (!hasModel()) return;
 
     // ---------------------------------------------------------------- neuron grid for a prompt
@@ -185,3 +177,15 @@ ${deeper([
     loadAtlas(0);
   },
 };
+
+export function activationWidget(el) {
+    const wa = widget('Nonlinearities', 'ReLU (2010s default), GELU (GPT-2/BERT), SiLU (the gate in SwiGLU, used by most current LLMs; Gemma gates with GELU instead).');
+    el.append(wa.el);
+    const xs = Array.from({ length: 121 }, (_, i) => -6 + i * 0.1);
+    const sig = (x) => 1 / (1 + Math.exp(-x));
+    wa.body.append(lineChart({ height: 200, xlabel: 'x', series: [
+      { name: 'ReLU', x: xs, y: xs.map(x => Math.max(0, x)), color: '#93a0b6' },
+      { name: 'GELU', x: xs, y: xs.map(x => 0.5 * x * (1 + Math.tanh(0.7978845608 * (x + 0.044715 * x ** 3)))), color: '#9b8cff', dash: '5 4' },
+      { name: 'SiLU = x·σ(x)', x: xs, y: xs.map(x => x * sig(x)), color: '#5cc8ff', width: 2.5 },
+    ], ymin: -1, ymax: 6 }));
+}

@@ -3,6 +3,7 @@ import { html, h, callout, deeper, codeRef, widget, lineChart, smooth, esc, slid
 import { get, post, hasModel, checkpoints, latest } from '../api.js';
 
 const pct = (x) => `${Math.round(100 * x)}%`;
+const workMark = (v) => v === undefined || v === null ? '' : `<span title="${v ? 'the written equation is correct' : 'the written equation is wrong (miscopied or does not add up)'}" style="font-size:11px;padding:1px 6px;border-radius:8px;margin-left:6px;background:${v ? '#1f3d2b' : '#4a1f24'};color:${v ? 'var(--good)' : 'var(--bad)'}">work ${v ? '✓' : '✗'}</span>`;
 
 export default {
   async render(root) {
@@ -188,54 +189,11 @@ ${deeper([
       root.querySelector('#rl-summary').innerHTML = s + ' Two things changed, and only one of them is what we wanted:';
     }
     // ---------------------------------------------------------------- curves
-    const wc = widget('Our GRPO run', `${hist.step.length} steps. Reward = fraction of the 128 sampled answers (temperature 0.8) whose final number was right.
-      Test accuracy = greedy accuracy on a fixed set of 200 problems (a few may also appear among the random training problems).`);
-    root.querySelector('#w-curves').append(wc.el);
-    const g = h(`<div class="grid2"></div>`); wc.body.append(g);
-    const a = h(`<div></div>`), b = h(`<div></div>`), c = h(`<div></div>`), d = h(`<div></div>`);
-    g.append(a, d, b, c);  // reward next to what the reward misses
-    a.append(h(`<h5 style="margin:0 0 4px">What the reward sees</h5>`), lineChart({ height: 220, xlabel: 'RL step', ylabel: 'fraction correct', ymin: 0, ymax: 1, series: [
-      { name: 'train reward (smoothed)', x: hist.step, y: smooth(hist.reward, 0.85), color: '#ffd08a', width: 2 },
-      { name: 'train reward (raw)', x: hist.step, y: hist.reward, color: '#ffd08a', opacity: 0.2, width: 1 },
-      { name: 'test accuracy (greedy)', x: hist.eval_step, y: hist.eval_acc, color: '#4ade80', dots: true },
-    ] }));
-    d.append(h(`<h5 style="margin:0 0 4px">What the reward doesn't see</h5>`), lineChart({ height: 220, xlabel: 'RL step', ylabel: 'fraction of answers', ymin: 0, ymax: 1, series: [
-      ...(hasValid ? [
-        { name: 'work is valid (greedy test set)', x: hist.eval_step, y: hist.eval_work_valid, color: '#f87171', dots: true },
-        { name: 'work is valid (training samples, smoothed)', x: hist.step, y: smooth(hist.work_valid, 0.85), color: '#f87171', opacity: 0.45 },
-      ] : []),
-      { name: '“shows steps” (has an intermediate sum)', x: hist.step, y: smooth(hist.steps_frac, 0.85), color: '#ff9f43' },
-    ] }));
-    b.append(h(`<h5 style="margin:0 0 4px">Is there a learning signal?</h5>`), lineChart({ height: 200, xlabel: 'RL step', ylabel: 'fraction of groups', ymin: 0, ymax: 1, series: [
-      { name: 'groups with ≥1 correct', x: hist.step, y: smooth(hist.solved_groups, 0.85), color: '#5cc8ff' },
-      { name: 'groups with zero advantage (no signal)', x: hist.step, y: smooth(hist.zero_adv_frac, 0.85), color: '#9b8cff' },
-    ] }));
-    c.append(h(`<h5 style="margin:0 0 4px">How far has the policy drifted?</h5>`), lineChart({ height: 200, xlabel: 'RL step', ylabel: 'KL to SFT model (nats/token)', ymin: 0, series: [{ name: 'KL(π ‖ π_ref) per token', x: hist.step, y: smooth(hist.kl, 0.8), color: '#c9b8ff' }] }));
+    rlCurvesWidget(root.querySelector('#w-curves'), hist);
 
-    const workMark = (v) => v === undefined || v === null ? '' : `<span title="${v ? 'the written equation is correct' : 'the written equation is wrong (miscopied or does not add up)'}" style="font-size:11px;padding:1px 6px;border-radius:8px;margin-left:6px;background:${v ? '#1f3d2b' : '#4a1f24'};color:${v ? 'var(--good)' : 'var(--bad)'}">work ${v ? '✓' : '✗'}</span>`;
 
     // ---------------------------------------------------------------- groups
-    const wg = widget('Inside a GRPO group', 'One prompt, 8 sampled answers, their rewards, and the group-relative advantage each receives. Green bars are reinforced, red ones suppressed. The “work” tag is NOT part of the reward; it shows whether the written equation is correct.');
-    root.querySelector('#w-groups').append(wg.el);
-    const ex = hist.examples;
-    const gv = h(`<div style="margin-top:10px"></div>`);
-    const drawG = (i) => {
-      const e = ex[i];
-      gv.innerHTML = `<div style="font-family:var(--mono);margin-bottom:8px">step ${e.step} · <b>${esc(e.prompt)}</b> <span style="color:var(--muted)">(answer ${e.answer}; group mean reward ${(e.rewards.reduce((x, y) => x + y, 0) / e.rewards.length).toFixed(2)})</span></div>`;
-      const t = h(`<table class="t"><tr><th>#</th><th>response</th><th style="text-align:right">reward</th><th>advantage</th></tr></table>`);
-      const amax = Math.max(1, ...e.advantages.map(Math.abs));
-      e.responses.forEach((r, k) => {
-        const A = e.advantages[k], w = 58 * Math.abs(A) / amax;
-        t.append(h(`<tr><td class="num">${k + 1}</td><td class="mono">${esc(r)}${workMark(e.valid?.[k])}</td><td class="num">${e.rewards[k]}</td>
-          <td><div style="display:flex;align-items:center;gap:8px"><div style="width:120px;height:10px;position:relative;background:#0c1220;border-radius:3px">
-          <div style="position:absolute;left:60px;top:-2px;width:1px;height:14px;background:var(--line2)"></div>
-          <div style="position:absolute;left:${A >= 0 ? 60 : 60 - w}px;width:${w}px;height:10px;background:${A >= 0 ? 'var(--good)' : 'var(--bad)'};border-radius:3px"></div></div>
-          <span class="mono" style="font-size:12px">${A > 0 ? '+' : ''}${A.toFixed(2)}</span></div></td></tr>`));
-      });
-      gv.append(t);
-    };
-    wg.body.append(slider({ label: 'example', min: 0, max: ex.length - 1, value: 0, fmt: v => `step ${ex[v].step}`, onInput: drawG }), gv);
-    drawG(0);
+    rlGroupsWidget(root.querySelector('#w-groups'), hist);
 
     // ---------------------------------------------------------------- tracked prompts
     const wt = widget('Three prompts, followed through RL', 'Each dot is a pass rate estimated from only 16 samples at temperature 0.8, so expect noise of about ±12 percentage points. Pick a prompt to compare its samples before and after RL.');
@@ -290,3 +248,54 @@ ${deeper([
     run();
   },
 };
+
+export function rlCurvesWidget(el, hist) {
+  const hasValid = Array.isArray(hist.eval_work_valid) && hist.eval_work_valid.length === hist.eval_step.length;
+    const wc = widget('Our GRPO run', `${hist.step.length} steps. Reward = fraction of the 128 sampled answers (temperature 0.8) whose final number was right.
+      Test accuracy = greedy accuracy on a fixed set of 200 problems (a few may also appear among the random training problems).`);
+    el.append(wc.el);
+    const g = h(`<div class="grid2"></div>`); wc.body.append(g);
+    const a = h(`<div></div>`), b = h(`<div></div>`), c = h(`<div></div>`), d = h(`<div></div>`);
+    g.append(a, d, b, c);  // reward next to what the reward misses
+    a.append(h(`<h5 style="margin:0 0 4px">What the reward sees</h5>`), lineChart({ height: 220, xlabel: 'RL step', ylabel: 'fraction correct', ymin: 0, ymax: 1, series: [
+      { name: 'train reward (smoothed)', x: hist.step, y: smooth(hist.reward, 0.85), color: '#ffd08a', width: 2 },
+      { name: 'train reward (raw)', x: hist.step, y: hist.reward, color: '#ffd08a', opacity: 0.2, width: 1 },
+      { name: 'test accuracy (greedy)', x: hist.eval_step, y: hist.eval_acc, color: '#4ade80', dots: true },
+    ] }));
+    d.append(h(`<h5 style="margin:0 0 4px">What the reward doesn't see</h5>`), lineChart({ height: 220, xlabel: 'RL step', ylabel: 'fraction of answers', ymin: 0, ymax: 1, series: [
+      ...(hasValid ? [
+        { name: 'work is valid (greedy test set)', x: hist.eval_step, y: hist.eval_work_valid, color: '#f87171', dots: true },
+        { name: 'work is valid (training samples, smoothed)', x: hist.step, y: smooth(hist.work_valid, 0.85), color: '#f87171', opacity: 0.45 },
+      ] : []),
+      { name: '“shows steps” (has an intermediate sum)', x: hist.step, y: smooth(hist.steps_frac, 0.85), color: '#ff9f43' },
+    ] }));
+    b.append(h(`<h5 style="margin:0 0 4px">Is there a learning signal?</h5>`), lineChart({ height: 200, xlabel: 'RL step', ylabel: 'fraction of groups', ymin: 0, ymax: 1, series: [
+      { name: 'groups with ≥1 correct', x: hist.step, y: smooth(hist.solved_groups, 0.85), color: '#5cc8ff' },
+      { name: 'groups with zero advantage (no signal)', x: hist.step, y: smooth(hist.zero_adv_frac, 0.85), color: '#9b8cff' },
+    ] }));
+    c.append(h(`<h5 style="margin:0 0 4px">How far has the policy drifted?</h5>`), lineChart({ height: 200, xlabel: 'RL step', ylabel: 'KL to SFT model (nats/token)', ymin: 0, series: [{ name: 'KL(π ‖ π_ref) per token', x: hist.step, y: smooth(hist.kl, 0.8), color: '#c9b8ff' }] }));
+}
+
+export function rlGroupsWidget(el, hist) {
+    const wg = widget('Inside a GRPO group', 'One prompt, 8 sampled answers, their rewards, and the group-relative advantage each receives. Green bars are reinforced, red ones suppressed. The “work” tag is NOT part of the reward; it shows whether the written equation is correct.');
+    el.append(wg.el);
+    const ex = hist.examples;
+    const gv = h(`<div style="margin-top:10px"></div>`);
+    const drawG = (i) => {
+      const e = ex[i];
+      gv.innerHTML = `<div style="font-family:var(--mono);margin-bottom:8px">step ${e.step} · <b>${esc(e.prompt)}</b> <span style="color:var(--muted)">(answer ${e.answer}; group mean reward ${(e.rewards.reduce((x, y) => x + y, 0) / e.rewards.length).toFixed(2)})</span></div>`;
+      const t = h(`<table class="t"><tr><th>#</th><th>response</th><th style="text-align:right">reward</th><th>advantage</th></tr></table>`);
+      const amax = Math.max(1, ...e.advantages.map(Math.abs));
+      e.responses.forEach((r, k) => {
+        const A = e.advantages[k], w = 58 * Math.abs(A) / amax;
+        t.append(h(`<tr><td class="num">${k + 1}</td><td class="mono">${esc(r)}${workMark(e.valid?.[k])}</td><td class="num">${e.rewards[k]}</td>
+          <td><div style="display:flex;align-items:center;gap:8px"><div style="width:120px;height:10px;position:relative;background:#0c1220;border-radius:3px">
+          <div style="position:absolute;left:60px;top:-2px;width:1px;height:14px;background:var(--line2)"></div>
+          <div style="position:absolute;left:${A >= 0 ? 60 : 60 - w}px;width:${w}px;height:10px;background:${A >= 0 ? 'var(--good)' : 'var(--bad)'};border-radius:3px"></div></div>
+          <span class="mono" style="font-size:12px">${A > 0 ? '+' : ''}${A.toFixed(2)}</span></div></td></tr>`));
+      });
+      gv.append(t);
+    };
+    wg.body.append(slider({ label: 'example', min: 0, max: ex.length - 1, value: 0, fmt: v => `step ${ex[v].step}`, onInput: drawG }), gv);
+    drawG(0);
+}
