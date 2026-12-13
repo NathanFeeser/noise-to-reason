@@ -81,8 +81,19 @@ ${deeper([
 `;
     if (!hasModel()) return;
     // ---------------------------------------------------------------- live tokenizer
+    tokenizerWidget(root.querySelector('#w-live'));
+
+    // ---------------------------------------------------------------- BPE stepper
+    bpeStepsWidget(root.querySelector('#w-steps'));
+
+    // ---------------------------------------------------------------- merges table
+    await mergesWidget(root.querySelector('#w-merges'));
+  },
+};
+
+export function tokenizerWidget(el) {
     const w1 = widget('Live tokenizer', 'Type anything. Each colored chip is one token; the small number is its ID. · marks a space.');
-    root.querySelector('#w-live').append(w1.el);
+    el.append(w1.el);
     const ta = h(`<textarea rows="3">One day, Mia went to the park. A cow says moo. 38 + 47 = 85.</textarea>`);
     const out = h(`<div style="margin-top:12px"></div>`), stats = h(`<div class="row" style="margin-top:10px;font-size:13px;color:var(--muted)"></div>`);
     w1.body.append(ta, out, stats);
@@ -94,10 +105,11 @@ ${deeper([
     };
     ta.addEventListener('input', () => { clearTimeout(t0); t0 = setTimeout(run, 150); });
     run();
+}
 
-    // ---------------------------------------------------------------- BPE stepper
+export function bpeStepsWidget(el) {
     const w2 = widget('Watch BPE encode a sentence', 'Start from raw bytes, then apply the learned merges in rank order. Drag the slider.');
-    root.querySelector('#w-steps').append(w2.el);
+    el.append(w2.el);
     const inp = h(`<input type="text" value="Ella lost her yellow kite near the lake.">`);
     const view = h(`<div style="margin-top:14px"></div>`), info = h(`<div style="margin-top:10px;font-size:13.5px;color:var(--muted)"></div>`);
     let steps = null, vocab = {};
@@ -131,13 +143,13 @@ ${deeper([
     }
     inp.addEventListener('change', load);
     load();
+}
 
-    // ---------------------------------------------------------------- merges table
+export async function mergesWidget(el) {
     const w3 = widget('The first merges our tokenizer learned', 'Rank = order learned = how frequent the pair was. The top merges are spaces + common letters, then whole words from the TinyWorld corpus.');
-    root.querySelector('#w-merges').append(w3.el);
+    el.append(w3.el);
     const m = await get('/api/merges', { n: 96 });
     const grid = h(`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 14px;font-family:var(--mono);font-size:12.5px"></div>`);
     for (const x of m.merges) grid.append(h(`<div><span style="color:var(--faint)">${String(x.rank).padStart(3, ' ')}</span> ${vis(x.a)}+${vis(x.b)} → <b style="color:${tokColor(256 + x.rank)}">${vis(x.new)}</b></div>`));
     w3.body.append(grid);
-  },
-};
+}

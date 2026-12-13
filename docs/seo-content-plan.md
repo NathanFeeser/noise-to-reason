@@ -1,6 +1,6 @@
 # Getting found: an SEO and content plan for Noise to Reason
 
-Written 13 December 2026. Status: section 1 ("Fix first") was built the same day: real addresses, pre-rendered text, head tags, `robots.txt`, `sitemap.xml` and one site-wide preview image. Still open from that section: per-page preview images, lazy-loading widgets, and registering with Google Search Console and Bing Webmaster Tools. Everything from section 3 on is a proposal.
+Written 13 December 2026. Status: section 1 ("Fix first") was built the same day: real addresses, pre-rendered text, head tags, `robots.txt`, `sitemap.xml` and one site-wide preview image. Still open from that section: per-page preview images, lazy-loading widgets, and registering with Google Search Console and Bing Webmaster Tools. The ten tool pages (type E) were also built that day, at `/tools/<slug>`, with their content in `web/js/tools.js`; they do not yet remember their settings in the address. The rest of section 3 onward is a proposal.
 
 ## The short answer
 

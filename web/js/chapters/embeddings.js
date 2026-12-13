@@ -98,8 +98,13 @@ ${deeper([
 ])}
 `;
     if (!hasModel()) return;
+    await embeddingsWidget(root.querySelector('#w-embed'));
+  },
+};
+
+export async function embeddingsWidget(el) {
     const w = widget('Token embeddings in 3-D, through pretraining', 'Pick a checkpoint. Drag to orbit, scroll to zoom. Click a point to list its nearest neighbors (cosine similarity in all 128 dimensions); click it again, or click empty space, to clear.');
-    root.querySelector('#w-embed').append(w.el);
+    el.append(w.el);
     const legend = Object.entries(KIND_COLORS).map(([k, c]) => `<span><i style="background:${c};width:9px;height:9px;border-radius:50%"></i>${k}</span>`).join('');
     const pre = checkpoints('pretrain');
     let cur = pre[pre.length - 1]?.id, picked = null, viz = null, last = null;
@@ -190,5 +195,4 @@ ${deeper([
     zoomBox.addEventListener('change', () => { if (last) { viz.setView(viewOf(last)); drawHud(last); } });
     unusedBox.addEventListener('change', () => { viz?.setShowUnused(unusedBox.checked); if (last) drawHud(last); });
     await load(cur);
-  },
-};
+}

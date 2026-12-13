@@ -62,15 +62,16 @@ function code(html) {
   });
 }
 
+const text = (h) => unesc(h.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
 const links = (html) => html.replace(/href="#\/([^"]*)"/g, (_, p) => `href="${toPath(p)}"`);
 
 const STOP = Symbol('captured');
-async function chapter(id) {
+async function chapter(id, arg = '') {
   let captured = null;
   const root = { set innerHTML(v) { captured = v; throw STOP; }, querySelector: () => null, querySelectorAll: () => [], append() {} };
   resetTerms();
   const mod = await import(url(`js/chapters/${id}.js`));
-  try { await mod.default.render(root, ''); } catch (e) { if (e !== STOP) throw e; }
+  try { await mod.default.render(root, arg); } catch (e) { if (e !== STOP) throw e; }
   if (captured === null) throw new Error(`${id}: the chapter never set root.innerHTML`);
   return captured;
 }
@@ -94,6 +95,15 @@ for (const p of PAGES) {
   const html = links(code(math(raw)));
   if (/class="src-slot"/.test(html)) throw new Error(`${p.id}: an unfilled code placeholder is left`);
   pages[p.id] = { path: toPath(p.id), part: p.part, title: p.title, seo: p.seo, desc: p.desc, html };
+  if (p.subs) {
+    pages[p.id].subs = {};
+    for (const s of p.subs) {
+      const subHtml = links(code(math(await chapter(p.id, s.slug))));
+      const faqHtml = (subHtml.match(/<dl class="faq">([\s\S]*?)<\/dl>/) || [])[1] || '';
+      const faq = [...faqHtml.matchAll(/<dt>([\s\S]*?)<\/dt><dd>([\s\S]*?)<\/dd>/g)].map(m => [text(m[1]), text(m[2])]);
+      pages[p.id].subs[s.slug] = { path: toPath(`${p.id}/${s.slug}`), title: s.title, seo: s.seo, desc: s.desc, html: subHtml, faq };
+    }
+  }
 }
 const glossary = Object.fromEntries(Object.entries(GLOSSARY).map(([k, g]) => [k, { short: g.short, full: g.full, def: g.def }]));
 const out = JSON.stringify({ site: SITE, order: PAGES.map(p => p.id), pages, glossary }, null, 1) + '\n';
@@ -104,5 +114,5 @@ if (process.argv.includes('--check')) {
   process.exit(ok ? 0 : 1);
 }
 writeFileSync(OUT, out);
-for (const [id, p] of Object.entries(pages)) console.log(id.padEnd(12), String(Math.round(p.html.length / 1024)).padStart(4), 'KB ', p.html.replace(/<[^>]+>/g, ' ').split(/\s+/).length, 'words');
+for (const [id, p] of Object.entries(pages).flatMap(([id, p]) => [[id, p], ...Object.entries(p.subs || {}).map(([s, q]) => [`  /${s}`, q])])) console.log(id.padEnd(12), String(Math.round(p.html.length / 1024)).padStart(4), 'KB ', p.html.replace(/<[^>]+>/g, ' ').split(/\s+/).length, 'words');
 console.log('wrote', path.relative(ROOT, OUT), Math.round(out.length / 1024), 'KB');

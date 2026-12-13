@@ -132,7 +132,7 @@ ${deeper([
   },
 };
 
-function kvWidget(el) {
+export function kvWidget(el) {
   const w = widget('With and without a KV cache', 'Each cell is a key/value vector that must be computed. Press play: with the cache only the newest column is new work; without it, everything is recomputed each step.');
   el.append(w.el);
   const N = 16;
@@ -167,7 +167,7 @@ function kvWidget(el) {
   w.body.append(r, cv); reset.onclick();
 }
 
-function calcWidget(el) {
+export function calcWidget(el) {
   const w = widget('KV-cache memory calculator', 'Architecture numbers are from public configs. MHA = multi-head attention, where every head has its own keys and values. MLA caches, per layer, one compressed 512-dim latent plus a 64-dim key for the rotary position part (576 numbers) instead of per-head keys and values.');
   el.append(w.el);
   const presets = {
@@ -194,7 +194,7 @@ function calcWidget(el) {
   w.body.append(r, out); draw();
 }
 
-function specWidget(el) {
+export function specWidget(el) {
   const w = widget('Speculative decoding: expected speed-up', 'α = probability the big model accepts each drafted token; k = tokens drafted per round. Every round yields the accepted prefix plus one token from the big model.');
   el.append(w.el);
   let a = 0.75, k = 4, c = 0.1;
@@ -215,7 +215,7 @@ function specWidget(el) {
 
 const E2M1 = [0, 0.5, 1, 1.5, 2, 3, 4, 6]; // every non-negative value a 4-bit E2M1 float can hold
 
-function quantWidget(el) {
+export function quantWidget(el) {
   const w = widget('Block-scaled quantization', 'Gaussian “weights” with a few outliers, quantized with one shared scale per block. INT = evenly spaced integer levels (scale = block absmax ÷ largest level). MXFP4 and NVFP4 use the uneven E2M1 grid (±0, 0.5, 1, 1.5, 2, 3, 4, 6) times the block scale. Smaller blocks isolate outliers.');
   el.append(w.el);
   let seed = 7; const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };

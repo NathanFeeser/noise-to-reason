@@ -195,27 +195,7 @@ ${deeper([
     drawCE(0.25);
 
     // ---------------------------------------------------------------- loss landscape 3D
-    const wl = widget('Optimizers racing down a loss surface', 'Press Play. Change the surface and learning rate. Double-click the surface to drop all optimizers at a new start point.');
-    root.querySelector('#w-land').append(wl.el);
-    const v3 = h(`<div class="viz3d" style="height:520px"><div class="hud" style="max-width:75%">Height = √(loss), normalized, so the valley floor stays visible. Adam and Muon-style steps are scaled ×${STEP_SCALE} so all four start at a similar speed. The step readout below shows the true loss.</div><div class="legend chart-legend"></div></div>`);
-    const stats = h(`<div class="side-panel" style="font-family:var(--mono);font-size:13px"></div>`);
-    const ctl = h(`<div class="row" style="margin-bottom:10px"></div>`);
-    wl.body.append(ctl, v3, h(`<div style="margin-top:10px"></div>`));
-    wl.body.lastChild.append(stats);
-    const L = landscape3d(v3, {
-      onStats: (s, n) => {
-        stats.innerHTML = `step ${n} &nbsp; ` + Object.entries(s).map(([k, v]) => `<span style="margin-right:18px;color:#${OPTIMIZERS[k].color.toString(16).padStart(6, '0')};opacity:${v.on ? 1 : 0.35}">${OPTIMIZERS[k].name}: ${v.loss.toFixed(4)}</span>`).join('');
-      },
-    });
-    v3.querySelector('.legend').innerHTML = Object.values(OPTIMIZERS).map(o => `<span><i style="background:#${o.color.toString(16).padStart(6, '0')}"></i>${o.name}</span>`).join('');
-    const play = h(`<button class="primary">▶ Play</button>`), pause = h(`<button>Pause</button>`), reset = h(`<button>Reset</button>`), step = h(`<button>Step</button>`);
-    play.onclick = () => L.play(); pause.onclick = () => L.pause(); reset.onclick = () => { L.pause(); L.reset(); }; step.onclick = () => L.step();
-    ctl.append(select(Object.entries(SURFACES).map(([k, s]) => ({ value: k, label: s.name })), 'ravine', (k) => L.setSurface(k)), play, pause, step, reset,
-      slider({ label: 'learning rate η', min: 0.005, max: 0.5, step: 0.005, value: 0.05, fmt: v => v.toFixed(3), onInput: v => { L.hp.lr = v; } }),
-      slider({ label: 'momentum β', min: 0, max: 0.99, step: 0.01, value: 0.9, fmt: v => v.toFixed(2), onInput: v => { L.hp.beta = v; } }));
-    const tg = h(`<div class="row" style="margin-top:8px"></div>`);
-    for (const k of Object.keys(OPTIMIZERS)) { const cb = h(`<label class="ctl"><input type="checkbox" checked> ${OPTIMIZERS[k].name}</label>`); cb.querySelector('input').onchange = (e) => L.toggle(k, e.target.checked); tg.append(cb); }
-    ctl.after(tg);
+    optimizerRaceWidget(root.querySelector('#w-land'));
 
     // ---------------------------------------------------------------- backprop graph
     graphWidget(root.querySelector('#w-graph'));
@@ -291,4 +271,28 @@ function graphWidget(el) {
   };
   rst.onclick = () => { Object.assign(S, { w1: -0.5, w2: 0.8, b: 0.3 }); hist.length = 0; phase = 0; draw(); };
   draw();
+}
+
+export function optimizerRaceWidget(el) {
+    const wl = widget('Optimizers racing down a loss surface', 'Press Play. Change the surface and learning rate. Double-click the surface to drop all optimizers at a new start point.');
+    el.append(wl.el);
+    const v3 = h(`<div class="viz3d" style="height:520px"><div class="hud" style="max-width:75%">Height = √(loss), normalized, so the valley floor stays visible. Adam and Muon-style steps are scaled ×${STEP_SCALE} so all four start at a similar speed. The step readout below shows the true loss.</div><div class="legend chart-legend"></div></div>`);
+    const stats = h(`<div class="side-panel" style="font-family:var(--mono);font-size:13px"></div>`);
+    const ctl = h(`<div class="row" style="margin-bottom:10px"></div>`);
+    wl.body.append(ctl, v3, h(`<div style="margin-top:10px"></div>`));
+    wl.body.lastChild.append(stats);
+    const L = landscape3d(v3, {
+      onStats: (s, n) => {
+        stats.innerHTML = `step ${n} &nbsp; ` + Object.entries(s).map(([k, v]) => `<span style="margin-right:18px;color:#${OPTIMIZERS[k].color.toString(16).padStart(6, '0')};opacity:${v.on ? 1 : 0.35}">${OPTIMIZERS[k].name}: ${v.loss.toFixed(4)}</span>`).join('');
+      },
+    });
+    v3.querySelector('.legend').innerHTML = Object.values(OPTIMIZERS).map(o => `<span><i style="background:#${o.color.toString(16).padStart(6, '0')}"></i>${o.name}</span>`).join('');
+    const play = h(`<button class="primary">▶ Play</button>`), pause = h(`<button>Pause</button>`), reset = h(`<button>Reset</button>`), step = h(`<button>Step</button>`);
+    play.onclick = () => L.play(); pause.onclick = () => L.pause(); reset.onclick = () => { L.pause(); L.reset(); }; step.onclick = () => L.step();
+    ctl.append(select(Object.entries(SURFACES).map(([k, s]) => ({ value: k, label: s.name })), 'ravine', (k) => L.setSurface(k)), play, pause, step, reset,
+      slider({ label: 'learning rate η', min: 0.005, max: 0.5, step: 0.005, value: 0.05, fmt: v => v.toFixed(3), onInput: v => { L.hp.lr = v; } }),
+      slider({ label: 'momentum β', min: 0, max: 0.99, step: 0.01, value: 0.9, fmt: v => v.toFixed(2), onInput: v => { L.hp.beta = v; } }));
+    const tg = h(`<div class="row" style="margin-top:8px"></div>`);
+    for (const k of Object.keys(OPTIMIZERS)) { const cb = h(`<label class="ctl"><input type="checkbox" checked> ${OPTIMIZERS[k].name}</label>`); cb.querySelector('input').onchange = (e) => L.toggle(k, e.target.checked); tg.append(cb); }
+    ctl.after(tg);
 }

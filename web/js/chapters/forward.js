@@ -101,8 +101,13 @@ ${deeper([
 ])}
 `;
     if (!hasModel()) { root.querySelector('#w-3d').append(h(`<div class="empty">Train a model in the <a href="#/lab">Training Lab</a> to see this.</div>`)); return; }
+    await forwardWidget(root.querySelector('#w-3d'));
+  },
+};
+
+export async function forwardWidget(el) {
     const w = widget('The model, live', 'Type a prompt, pick a checkpoint, press ▶ to watch the forward pass flow upward. Click any plate to inspect that vector.');
-    root.querySelector('#w-3d').append(w.el);
+    el.append(w.el);
     const inp = h(`<input type="text" value="Mia had a red ball. She gave the" style="flex:1">`);
     const chat = h(`<label class="ctl"><input type="checkbox"> chat format</label>`);
     const go = h(`<button class="primary">Run ▶</button>`);
@@ -150,5 +155,4 @@ ${deeper([
     headSel.onchange = () => viz?.setHead(headSel.value === 'all' ? 'all' : +headSel.value);
     lens.querySelector('input').onchange = (e) => viz?.setLens(e.target.checked);
     await run();
-  },
-};
+}

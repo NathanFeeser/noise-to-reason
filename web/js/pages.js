@@ -2,6 +2,8 @@
 // web/prerender.json, the server's <head> tags and sitemap all read it.
 //   title: short name for the sidebar        seo: the <title> shown in search results
 //   desc:  the meta description (what a search result or a shared link shows under the title)
+import { TOOLS } from './tools.js';
+
 export const SITE = { name: 'Noise to Reason', url: 'https://noisetoreason.com', tagline: 'a visual guide to language models' };
 
 export const PAGES = [
@@ -53,6 +55,11 @@ export const PAGES = [
   { id: 'lab', part: 'Workbench', title: 'Training Lab',
     seo: 'Training Lab: train a tiny LLM and try the experiments',
     desc: 'Configure and run the whole pipeline yourself: pretraining, fine-tuning and GRPO on a model small enough for a laptop, with experiments to try.' },
+  // a page can have sub-pages with their own address, title and description: /tools/<slug>
+  { id: 'tools', part: 'Workbench', title: 'Tools',
+    seo: 'LLM tools: calculators and interactive playgrounds',
+    desc: 'Free interactive tools for understanding language models: a training-cost calculator, a KV-cache memory calculator, a tokenizer playground, sampling and attention visualizers, and more, each running real code.',
+    subs: TOOLS.map(t => ({ slug: t.slug, title: t.title, seo: t.seo, desc: t.desc })) },
   { id: 'code', part: 'Workbench', title: 'Read the code',
     seo: 'Read the code: a modern transformer and its training in about 1,300 lines',
     desc: 'The full Python source of the model, tokenizer, optimizers and the pretraining, fine-tuning and GRPO loops, browsable in the page.' },
@@ -64,6 +71,8 @@ export const PAGES = [
     desc: 'Where to go after this guide: courses, books, code and papers on building, training and understanding large language models.' },
 ];
 export const PAGE = Object.fromEntries(PAGES.map(p => [p.id, p]));
+/** The sub-page a path names, if any: subPage('tools', 'kv-cache-calculator'). */
+export const subPage = (id, arg) => PAGE[id]?.subs?.find(s => s.slug === arg) || null;
 
 /** '#/attention', '/attention' or 'attention' → '/attention'. The welcome page lives at '/'. */
 export function toPath(to) {

@@ -1,7 +1,8 @@
 import { refreshStatus, state } from './api.js';
 import { installTooltips, resetTerms, capitalizeTerms } from './glossary.js';
 import { disposeAll, renderMath, esc, hydrateSource } from './ui.js';
-import { PAGES, PAGE, SITE, toPath } from './pages.js';
+import { PAGES, PAGE, SITE, toPath, subPage } from './pages.js';
+import { TOOLS } from './tools.js';
 import { navigate, onRoute } from './router.js';
 
 // Page order = reading order (web/js/pages.js). Each chapter module exports { render(root, arg), focus? }.
@@ -53,11 +54,19 @@ function realLinks(root) {
   for (const a of root.querySelectorAll('a[href^="#/"]')) a.setAttribute('href', toPath(a.getAttribute('href')));
 }
 
-function setHead(id) {
-  const p = PAGE[id];
+function setHead(id, arg) {
+  const sub = subPage(id, arg), p = sub || PAGE[id];
   document.title = id === 'welcome' ? `${SITE.name}: ${p.seo}` : `${p.seo} | ${SITE.name}`;
   document.querySelector('meta[name="description"]')?.setAttribute('content', p.desc);
-  document.querySelector('link[rel="canonical"]')?.setAttribute('href', SITE.url + toPath(id));
+  document.querySelector('link[rel="canonical"]')?.setAttribute('href', SITE.url + toPath(sub ? `${id}/${sub.slug}` : id));
+}
+
+/** A chapter whose widgets also exist as standalone tools says so, just above its recap. */
+function toolLinks(root, id) {
+  const mine = TOOLS.filter(t => t.chapter === id);
+  const at = root.querySelector('.recap');
+  if (!mine.length || !at) return;
+  at.insertAdjacentHTML('beforebegin', `<p class="tools-from"><span class="box-label">Standalone tools from this chapter</span>${mine.map(t => `<a href="${toPath('tools/' + t.slug)}">${t.title}</a>`).join(' · ')}</p>`);
 }
 
 let routeGen = 0;
@@ -67,7 +76,7 @@ async function route() {
   disposeAll();
   document.getElementById('sidebar').classList.remove('open');
   buildToc(known);
-  setHead(known);
+  setHead(known, arg);
   const root = document.getElementById('chapter');
   root.innerHTML = '';  // this also removes the pre-rendered text the server sent for crawlers and first paint
   // instant, not smooth: a smooth reset would still be animating when a chapter wants to scroll to an anchor
@@ -94,6 +103,7 @@ async function route() {
   nav.className = 'chapter-nav';
   nav.innerHTML = `${prev ? `<a href="${toPath(prev.id)}"><small>← previous</small>${prev.title}</a>` : '<span></span>'}${next ? `<a href="${toPath(next.id)}" style="text-align:right"><small>next →</small>${next.title}</a>` : ''}`;
   root.append(nav);
+  toolLinks(root, known);
   capitalizeTerms(root);
   realLinks(root);
   renderMath(root);

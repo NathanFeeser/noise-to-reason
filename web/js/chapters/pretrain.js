@@ -177,14 +177,15 @@ ${deeper([
   },
 };
 
-function scaleWidget(el) {
-  const w = widget('Compute calculator', 'C ≈ 6·N·D. Drag N and D, or pick a preset. GPU time assumes one NVIDIA H100 GPU doing ~400 TFLOP/s (trillion floating-point operations per second) of useful work in BF16 (16-bit “brain float”) precision, about 40% of its peak.');
+export function scaleWidget(el) {
+  // every figure below is arithmetic on the three sliders: nothing here is a measured price
+  const w = widget('Compute calculator', 'C ≈ 6·N·D. Drag N and D, or pick a preset, and set the hourly price you pay for a GPU. GPU time assumes one NVIDIA H100 GPU doing ~400 TFLOP/s (trillion floating-point operations per second) of useful work in BF16 (16-bit “brain float”) precision, about 40% of its peak.');
   el.append(w.el);
   const presets = [
     ['our model', 0.8e6, 10.2e6], ['GPT-2 small (124M)', 124e6, 10e9], ['nanochat d20', 561e6, 11e9],
     ['Llama 3 8B', 8e9, 15e12], ['Llama 3 70B', 70e9, 15e12], ['DeepSeek-V3 (37B active)', 37e9, 14.8e12],
   ];
-  let N = 0.8e6, D = 10.2e6;
+  let N = 0.8e6, D = 10.2e6, price = 2.5;
   const out = h(`<div style="font-family:var(--mono);font-size:14px;margin-top:12px;line-height:1.9"></div>`);
   const fmt = (x) => x >= 1e12 ? (x / 1e12).toFixed(1) + 'T' : x >= 1e9 ? (x / 1e9).toFixed(1) + 'B' : x >= 1e6 ? (x / 1e6).toFixed(1) + 'M' : x.toFixed(0);
   const sN = slider({ label: 'params N', min: 5, max: 12, step: 0.05, value: Math.log10(N), fmt: v => fmt(10 ** v), onInput: v => { N = 10 ** v; draw(); } });
@@ -194,9 +195,13 @@ function scaleWidget(el) {
   function draw() {
     const C = 6 * N * D, gpuS = C / 400e12;
     const dur = gpuS < 120 ? `${gpuS.toFixed(1)} GPU-seconds` : gpuS < 7200 ? `${(gpuS / 60).toFixed(1)} GPU-minutes` : gpuS < 86400 * 2 ? `${(gpuS / 3600).toFixed(1)} GPU-hours` : `${(gpuS / 86400).toFixed(0)} GPU-days`;
+    const usd = gpuS / 3600 * price;
+    const money = usd < 0.01 ? 'under 0.01 USD' : usd < 100 ? `${usd.toFixed(2)} USD` : usd < 1e6 ? `${Math.round(usd).toLocaleString()} USD` : usd < 1e9 ? `${(usd / 1e6).toFixed(1)} million USD` : `${(usd / 1e9).toFixed(1)} billion USD`;
     out.innerHTML = `compute C = 6·N·D = <b>${C.toExponential(2)}</b> FLOPs<br>≈ <b>${dur}</b> on one H100 ${gpuS > 86400 * 30 ? `(≈ ${(gpuS / 86400 / 10000).toFixed(1)} days on 10,000 GPUs)` : ''}<br>
+      GPU rental at ${price.toFixed(2)} USD per GPU-hour ≈ <b>${money}</b> <span style="color:var(--muted)">(compute for one run only: no failed runs, experiments, data, storage or staff)</span><br>
       tokens per parameter = <b>${(D / N).toFixed(1)}</b> ${D / N < 15 ? '(under Chinchilla-optimal ≈ 20)' : D / N < 40 ? '(≈ Chinchilla-optimal)' : '(“overtrained” for cheaper inference)'}`;
   }
-  const r = h(`<div class="row"></div>`); r.append(sN, sD);
+  const sP = slider({ label: 'your price per GPU-hour (USD)', min: 0.5, max: 8, step: 0.1, value: price, fmt: v => v.toFixed(2), onInput: v => { price = v; draw(); } });
+  const r = h(`<div class="row"></div>`); r.append(sN, sD, sP);
   w.body.append(r, pr, out); draw();
 }

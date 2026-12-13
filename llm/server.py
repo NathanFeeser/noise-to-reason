@@ -729,7 +729,9 @@ def render_page(pid: str, rest: str = "") -> HTMLResponse:
     d = site_data()
     if not d or pid not in d["pages"]:
         return HTMLResponse(shell)
-    pg, name = d["pages"][pid], d["site"]["name"]
+    top, name = d["pages"][pid], d["site"]["name"]
+    sub = top.get("subs", {}).get(rest)  # a sub-page with its own address, e.g. /tools/kv-cache-calculator
+    pg = sub or top
     title = f"{name}: {pg['seo']}" if pid == "welcome" else f"{pg['seo']} | {name}"
     desc, canon = pg["desc"], SITE_URL + pg["path"]
     term = d["glossary"].get(rest) if pid == "glossary" else None
@@ -743,9 +745,12 @@ def render_page(pid: str, rest: str = "") -> HTMLResponse:
            "isPartOf": {"@type": "Course", "name": name, "url": SITE_URL + "/",
                         "description": d["pages"]["welcome"]["desc"], "provider": {"@type": "Organization", "name": name, "url": SITE_URL + "/"}}}]
     if pid != "welcome":
+        crumbs = [(name, SITE_URL + "/"), (top["title"], SITE_URL + top["path"])] + ([(sub["title"], canon)] if sub else [])
         ld.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
-            {"@type": "ListItem", "position": 1, "name": name, "item": SITE_URL + "/"},
-            {"@type": "ListItem", "position": 2, "name": pg["title"], "item": canon}]})
+            {"@type": "ListItem", "position": i + 1, "name": n, "item": u} for i, (n, u) in enumerate(crumbs)]})
+    if sub and sub.get("faq"):
+        ld.append({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in sub["faq"]]})
     image = f"{SITE_URL}/img/og.jpg" if (WEB / "img" / "og.jpg").exists() else None
     head = "\n  ".join(filter(None, [
         f'<meta property="og:site_name" content="{e(name)}" />', '<meta property="og:type" content="article" />',
@@ -786,7 +791,9 @@ def robots():
 @app.get("/sitemap.xml")
 def sitemap():
     d = site_data()
-    paths = [d["pages"][i]["path"] for i in d["order"]] if d else ["/"]
+    paths = ["/"]
+    if d:
+        paths = [p for i in d["order"] for p in [d["pages"][i]["path"]] + [s["path"] for s in d["pages"][i].get("subs", {}).values()]]
     urls = "".join(f"  <url><loc>{SITE_URL}{p}</loc></url>\n" for p in paths)
     return Response(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n',
                     media_type="application/xml")

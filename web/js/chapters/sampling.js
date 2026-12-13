@@ -98,8 +98,13 @@ ${deeper([
 `;
     if (!hasModel()) return;
     // ---------------------------------------------------------------- distribution explorer
+    samplingWidgets(root.querySelector('#w-dist'), root.querySelector('#w-gen'));
+  },
+};
+
+export function samplingWidgets(elDist, elGen) {
     const w = widget('The next-token distribution, live', 'Bars show probabilities after temperature; struck-through tokens were removed by a filter. Try a confident prompt (“A cow says”) and an open one (“One day,”).');
-    root.querySelector('#w-dist').append(w.el);
+    elDist.append(w.el);
     const inp = h(`<input type="text" value="One day, Mia saw a" style="flex:1">`);
     const ctl = h(`<div class="row" style="margin-top:10px"></div>`);
     const knobs = { temperature: 1, top_k: 0, top_p: 1, min_p: 0 };
@@ -135,7 +140,7 @@ ${deeper([
 
     // ---------------------------------------------------------------- autoregressive generation
     const w2 = widget(`${T('autoregressive')}, step by step`, 'Each generated token is colored by the probability it had in the distribution it was actually sampled from, after temperature and filters (bright = likely). Click a token to compare the model\'s raw distribution with the filtered one at that step.');
-    root.querySelector('#w-gen').append(w2.el);
+    elGen.append(w2.el);
     const gin = h(`<input type="text" value="Once upon a time," style="flex:1">`);
     const gbtn = h(`<button class="primary">Generate</button>`), greedy = h(`<button>Greedy (τ→0)</button>`);
     const seedNote = h(`<span style="font-size:12.5px;color:var(--muted)">uses the sliders above</span>`);
@@ -164,5 +169,4 @@ ${deeper([
     }
     gbtn.onclick = () => gen(); greedy.onclick = () => gen(0);
     gen();
-  },
-};
+}

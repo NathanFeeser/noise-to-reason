@@ -55,6 +55,7 @@ ${tldr([
 <li><b>Key ideas to keep,</b> and a pointer to what comes next.</li>
 </ol>
 <p>The chapters build on each other, so the first time through, read them in order. The sidebar ticks off the ones you've visited.</p>
+<p>Just want to play? The calculators and playgrounds are also collected on their own <a href="#/tools">Tools</a> page.</p>
 
 <h2>What you need to know first</h2>
 <p>Comfort with Python, and a rough memory of vectors, matrices and derivatives. You don't need prior ${T('ml')} experience: the <a href="#/loss">gradient descent chapter</a> builds ${T('backprop')} from scratch.</p>
