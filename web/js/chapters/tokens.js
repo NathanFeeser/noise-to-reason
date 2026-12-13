@@ -91,10 +91,10 @@ ${deeper([
   },
 };
 
-export function tokenizerWidget(el) {
+export function tokenizerWidget(el, text = 'One day, Mia went to the park. A cow says moo. 38 + 47 = 85.') {
     const w1 = widget('Live tokenizer', 'Type anything. Each colored chip is one token; the small number is its ID. · marks a space.');
     el.append(w1.el);
-    const ta = h(`<textarea rows="3">One day, Mia went to the park. A cow says moo. 38 + 47 = 85.</textarea>`);
+    const ta = h(`<textarea rows="3">${esc(text)}</textarea>`);
     const out = h(`<div style="margin-top:12px"></div>`), stats = h(`<div class="row" style="margin-top:10px;font-size:13px;color:var(--muted)"></div>`);
     w1.body.append(ta, out, stats);
     let t0;

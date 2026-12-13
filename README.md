@@ -63,7 +63,7 @@ scripts/deploy_cloudrun.sh YOUR-PROJECT-ID      # a Google Cloud project with bi
 13. Inference & serving (KV cache, speculative decoding, quantization)
 14. The frontier, December 2026 (sourced; see `docs/research-2026-12.md`)
 
-The guide also has a Training Lab, ten standalone tool pages (`/tools/…`: calculators and playgrounds lifted out of the chapters, defined in `web/js/tools.js`), thirteen full glossary term pages (`/glossary/…`, in `web/js/terms.js`), a code browser ("Read the code"), a Glossary (every acronym is defined and hover-linked) and a Library of courses, books, code and papers.
+The guide also has a Training Lab, ten standalone tool pages (`/tools/…`: calculators and playgrounds lifted out of the chapters, defined in `web/js/tools.js`), thirteen full glossary term pages (`/glossary/…`, in `web/js/terms.js`), comparison pages (`/compare/…`), question pages (`/learn/…`), experiment write-ups (`/experiments/…`), a learning-path page (`/learn-llms`), a code browser ("Read the code"), a Glossary (every acronym is defined and hover-linked) and a Library of courses, books, code and papers.
 
 ### How a chapter is laid out
 
@@ -104,7 +104,9 @@ node scripts/prerender.mjs --check    # is it up to date?
 ```
 
 Page titles and descriptions are in `web/js/pages.js`. The server also serves `/robots.txt` and `/sitemap.xml`.
-The wider plan (new page types, launch, measurement) is in [docs/seo-content-plan.md](docs/seo-content-plan.md).
+The wider plan (new page types, launch, measurement) is in [docs/seo-content-plan.md](docs/seo-content-plan.md), and drafts for announcing the site are in [docs/launch-kit.md](docs/launch-kit.md).
+
+Numbers quoted in page text come from generated modules in `web/js/data/`: `run.js` (from `runs/default/manifest.json`, rebuilt by the pre-renderer) and `muon-vs-adamw.js` (from `python scripts/exp_muon_vs_adamw.py`).
 
 ## Notes
 

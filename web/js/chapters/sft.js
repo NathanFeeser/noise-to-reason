@@ -120,19 +120,7 @@ ${deeper([
     prompts.forEach((p, i) => t.append(h(`<tr><td class="mono" style="color:var(--muted)">${esc(p)}</td>${sftCks.map(c => `<td class="mono" style="font-size:12.5px">${esc(c.samples[i].completion.slice(0, 90))}</td>`).join('')}</tr>`)));
     we.body.append(h(`<div style="overflow-x:auto"></div>`)); we.body.firstChild.append(t);
     // chat
-    const wch = widget('Chat with it', 'Pick any SFT or RL checkpoint. It knows animals, colors, opposites, sums and short stories, and nothing else.');
-    root.querySelector('#w-chat').append(wch.el);
-    let ck = latest('sft');
-    const tl = ckptTimeline({ stages: ['sft', 'rl'], value: ck, onChange: (id) => { ck = id; } });
-    const inp = h(`<input type="text" value="What does a lion eat?" style="flex:1">`), go = h(`<button class="primary">Send</button>`);
-    const log = h(`<div class="samples" style="margin-top:12px"></div>`);
-    const r = h(`<div class="row" style="margin-top:8px"></div>`); r.append(inp, go);
-    wch.body.append(tl, r, log);
-    const send = async () => {
-      const g = await post('/api/generate', { prompt: inp.value, ckpt: ck, chat: true, temperature: 0.7, max_new: 80, record: false });
-      log.prepend(h(`<div class="sample"><span class="p">you: ${esc(inp.value)}</span>\n<span class="c">model (${ck}): ${esc(g.text)}</span></div>`));
-    };
-    go.onclick = send; inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    chatWidget(root.querySelector('#w-chat'));
   },
 };
 
@@ -170,4 +158,20 @@ export async function lossMaskWidget(el) {
         <span style="font-size:10px;color:var(--muted);font-family:var(--mono)">→${vis(tk[i + 1].text)}</span></span>`));
     });
     wm.body.append(row);
+}
+
+export function chatWidget(el, question = 'What does a lion eat?') {
+    const wch = widget('Chat with it', 'Pick any SFT or RL checkpoint. It knows animals, colors, opposites, sums and short stories, and nothing else.');
+    el.append(wch.el);
+    let ck = latest('sft');
+    const tl = ckptTimeline({ stages: ['sft', 'rl'], value: ck, onChange: (id) => { ck = id; } });
+    const inp = h(`<input type="text" value="${esc(question)}" style="flex:1">`), go = h(`<button class="primary">Send</button>`);
+    const log = h(`<div class="samples" style="margin-top:12px"></div>`);
+    const r = h(`<div class="row" style="margin-top:8px"></div>`); r.append(inp, go);
+    wch.body.append(tl, r, log);
+    const send = async () => {
+      const g = await post('/api/generate', { prompt: inp.value, ckpt: ck, chat: true, temperature: 0.7, max_new: 80, record: false });
+      log.prepend(h(`<div class="sample"><span class="p">you: ${esc(inp.value)}</span>\n<span class="c">model (${ck}): ${esc(g.text)}</span></div>`));
+    };
+    go.onclick = send; inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
 }

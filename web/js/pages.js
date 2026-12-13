@@ -5,6 +5,11 @@
 import { TOOLS } from './tools.js';
 import { TERMS } from './terms.js';
 import { TERM_SLUG } from './term-slugs.js';
+import { COMPARES } from './compare.js';
+import { QUESTIONS } from './questions.js';
+import { EXPERIMENTS } from './experiments.js';
+
+const subs = (items) => items.map(t => ({ slug: t.slug, title: t.title, seo: t.seo, desc: t.desc }));
 
 export const SITE = { name: 'Noise to Reason', url: 'https://noisetoreason.com', tagline: 'a visual guide to language models' };
 
@@ -54,14 +59,29 @@ export const PAGES = [
   { id: 'frontier', part: 'Part IV · Serving & the frontier', title: 'The frontier (Dec 2026)',
     seo: 'LLM architectures in 2026, compared',
     desc: 'How the largest open-weight models differ from a textbook transformer as of December 2026: sparse and linear attention, mixture of experts, Muon, FP4 training and RL-heavy post-training, with sources.' },
+  // Explore: ways in that don't require reading the chapters in order. Each family has sub-pages: /compare/<slug>.
+  { id: 'learn-llms', part: 'Explore', title: 'Learning path',
+    seo: 'Learn how LLMs work: a free, visual, runnable course',
+    desc: 'A free interactive course on how large language models are built, from tokens and attention to training and reinforcement learning. What it covers, how long it takes, three routes through it, and how it compares with other courses.' },
+  { id: 'learn', part: 'Explore', title: 'Questions',
+    seo: 'Questions about how LLMs work, answered with live demos',
+    desc: 'Plain questions about language models (why they miscount letters, how reasoning models work, whether you can train one on a laptop), each answered on a real model you can run.',
+    subs: subs(QUESTIONS) },
+  { id: 'compare', part: 'Explore', title: 'Comparisons',
+    seo: 'LLM concepts compared: GRPO vs PPO, AdamW vs Muon, fine-tuning vs RL and more',
+    desc: 'Side-by-side comparisons of terms that get confused in language-model training, each with a table and a live demo or a measured result.',
+    subs: subs(COMPARES) },
+  { id: 'experiments', part: 'Explore', title: 'Experiments',
+    seo: 'Experiments on a tiny language model you can reproduce on a laptop',
+    desc: 'Things we ran on a small, real language model, with the results: what it learns first, how it learned to cheat its reward, and Muon against AdamW.',
+    subs: subs(EXPERIMENTS) },
+  { id: 'tools', part: 'Explore', title: 'Tools',
+    seo: 'LLM tools: calculators and interactive playgrounds',
+    desc: 'Free interactive tools for understanding language models: a training-cost calculator, a KV-cache memory calculator, a tokenizer playground, sampling and attention visualizers, and more, each running real code.',
+    subs: subs(TOOLS) },
   { id: 'lab', part: 'Workbench', title: 'Training Lab',
     seo: 'Training Lab: train a tiny LLM and try the experiments',
     desc: 'Configure and run the whole pipeline yourself: pretraining, fine-tuning and GRPO on a model small enough for a laptop, with experiments to try.' },
-  // a page can have sub-pages with their own address, title and description: /tools/<slug>
-  { id: 'tools', part: 'Workbench', title: 'Tools',
-    seo: 'LLM tools: calculators and interactive playgrounds',
-    desc: 'Free interactive tools for understanding language models: a training-cost calculator, a KV-cache memory calculator, a tokenizer playground, sampling and attention visualizers, and more, each running real code.',
-    subs: TOOLS.map(t => ({ slug: t.slug, title: t.title, seo: t.seo, desc: t.desc })) },
   { id: 'code', part: 'Workbench', title: 'Read the code',
     seo: 'Read the code: a modern transformer and its training in about 1,300 lines',
     desc: 'The full Python source of the model, tokenizer, optimizers and the pretraining, fine-tuning and GRPO loops, browsable in the page.' },

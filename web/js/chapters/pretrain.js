@@ -147,22 +147,7 @@ ${deeper([
       wl.body.append(lineChart({ height: 200, logx: true, xlabel: 'step + 1 (log scale)', ylabel: 'train loss', ymin: 0, series: [{ name: 'train loss', x: hist.step.map(s => s + 1), y: train, color: '#5cc8ff', width: 2 }] }));
     }
     // time travel
-    const wt = widget('Time travel: the same prompts at every checkpoint', 'Sampled at temperature 0.8 (see Logits & sampling) with a fixed random seed, so differences come from the weights alone.');
-    root.querySelector('#w-time').append(wt.el);
-    const cks = checkpoints('pretrain');
-    let idx = 0;
-    const out = h(`<div class="samples" style="margin-top:12px"></div>`);
-    const lab = h(`<div style="font-family:var(--mono);font-size:13px;color:var(--muted)"></div>`);
-    const draw = () => {
-      const c = cks[idx];
-      lab.innerHTML = `checkpoint <b style="color:var(--text)">step ${c.step}</b> · ${(c.tokens_seen / 1e6).toFixed(2)}M tokens seen · validation loss ${c.val_loss.toFixed(3)}`;
-      out.innerHTML = c.samples.map(s => `<div class="sample"><span class="p">${esc(s.prompt)}</span><span class="c">${esc(s.completion)}</span></div>`).join('');
-    };
-    const sl = slider({ label: 'checkpoint', min: 0, max: cks.length - 1, value: 0, fmt: (v) => `step ${cks[v].step}`, onInput: (v) => { idx = v; draw(); } });
-    const play = h(`<button class="small">▶ animate</button>`);
-    play.onclick = async () => { for (let i = 0; i < cks.length; i++) { idx = i; sl.set(i); draw(); await new Promise(r => setTimeout(r, 900)); } };
-    const r1 = h(`<div class="row"></div>`); r1.append(sl, play, lab);
-    wt.body.append(r1, out); draw();
+    timeTravelWidget(root.querySelector('#w-time'));
     // compare
     const wq = widget('Your prompt, through all of pretraining', 'Greedy decoding (always pick the most likely next token) at every pretraining checkpoint.');
     root.querySelector('#w-compare').append(wq.el);
@@ -204,4 +189,23 @@ export function scaleWidget(el) {
   const sP = slider({ label: 'your price per GPU-hour (USD)', min: 0.5, max: 8, step: 0.1, value: price, fmt: v => v.toFixed(2), onInput: v => { price = v; draw(); } });
   const r = h(`<div class="row"></div>`); r.append(sN, sD, sP);
   w.body.append(r, pr, out); draw();
+}
+
+export function timeTravelWidget(el) {
+    const wt = widget('Time travel: the same prompts at every checkpoint', 'Sampled at temperature 0.8 (see Logits & sampling) with a fixed random seed, so differences come from the weights alone.');
+    el.append(wt.el);
+    const cks = checkpoints('pretrain');
+    let idx = 0;
+    const out = h(`<div class="samples" style="margin-top:12px"></div>`);
+    const lab = h(`<div style="font-family:var(--mono);font-size:13px;color:var(--muted)"></div>`);
+    const draw = () => {
+      const c = cks[idx];
+      lab.innerHTML = `checkpoint <b style="color:var(--text)">step ${c.step}</b> · ${(c.tokens_seen / 1e6).toFixed(2)}M tokens seen · validation loss ${c.val_loss.toFixed(3)}`;
+      out.innerHTML = c.samples.map(s => `<div class="sample"><span class="p">${esc(s.prompt)}</span><span class="c">${esc(s.completion)}</span></div>`).join('');
+    };
+    const sl = slider({ label: 'checkpoint', min: 0, max: cks.length - 1, value: 0, fmt: (v) => `step ${cks[v].step}`, onInput: (v) => { idx = v; draw(); } });
+    const play = h(`<button class="small">▶ animate</button>`);
+    play.onclick = async () => { for (let i = 0; i < cks.length; i++) { idx = i; sl.set(i); draw(); await new Promise(r => setTimeout(r, 900)); } };
+    const r1 = h(`<div class="row"></div>`); r1.append(sl, play, lab);
+    wt.body.append(r1, out); draw();
 }

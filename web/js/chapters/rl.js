@@ -223,29 +223,7 @@ ${deeper([
     drawCmp();
 
     // ---------------------------------------------------------------- live rollouts
-    const wl = widget('Sample it yourself', 'Draw 16 rollouts from the SFT model and the final RL model for the same problem (temperature 0.8). Each “New problem” is random, so you can test generalization. ✓/✗ is the reward; the “work” tag checks the written equation.');
-    root.querySelector('#w-live').append(wl.el);
-    const rnd = () => { const r = () => 10 + Math.floor(Math.random() * 40); return `What is ${r()} + ${r()} + ${r()}?`; };
-    const inp = h(`<input type="text" value="What is 33 + 28 + 19?" style="flex:1">`);
-    const newP = h(`<button>New problem</button>`), go = h(`<button class="primary">Sample 16 × 2</button>`);
-    const rr = h(`<div class="row"></div>`); rr.append(inp, newP, go);
-    const out = h(`<div class="grid2" style="margin-top:12px"></div>`);
-    wl.body.append(rr, out);
-    const run = async () => {
-      out.innerHTML = '<div class="loading">Sampling</div>';
-      const [s, r] = await Promise.all([latest('sft'), latest('rl')].map(ck => post('/api/rollouts', { prompt: inp.value, ckpt: ck, n: 16, temperature: 0.8 })));
-      out.innerHTML = '';
-      for (const [lab, res, cls] of [['SFT model', s, 'stage-sft'], ['after GRPO', r, 'stage-rl']]) {
-        const ok = res.rewards.filter(x => x === 1).length;
-        const okValid = res.valid ? res.rewards.filter((x, k) => x === 1 && res.valid[k]).length : null;
-        const col = h(`<div><div><span class="pill ${cls}">${lab}</span> <b style="margin-left:8px">${ok}/16 correct</b>${okValid !== null ? ` <span style="color:var(--muted)">(${okValid} with valid work)</span>` : ''} <span style="color:var(--muted)">· answer ${res.truth}</span></div></div>`);
-        col.append(h(`<div class="samples" style="margin-top:8px">${res.responses.map((x, k) => `<div class="sample ${res.rewards[k] ? 'good' : 'bad'}" style="padding:4px 10px;font-size:12.5px">${res.rewards[k] ? '✓' : '✗'} ${esc(x)}${workMark(res.valid?.[k])}</div>`).join('')}</div>`));
-        out.append(col);
-      }
-    };
-    newP.onclick = () => { inp.value = rnd(); run(); };
-    go.onclick = run;
-    run();
+    rlLiveWidget(root.querySelector('#w-live'));
   },
 };
 
@@ -298,4 +276,30 @@ export function rlGroupsWidget(el, hist) {
     };
     wg.body.append(slider({ label: 'example', min: 0, max: ex.length - 1, value: 0, fmt: v => `step ${ex[v].step}`, onInput: drawG }), gv);
     drawG(0);
+}
+
+export function rlLiveWidget(el) {
+    const wl = widget('Sample it yourself', 'Draw 16 rollouts from the SFT model and the final RL model for the same problem (temperature 0.8). Each “New problem” is random, so you can test generalization. ✓/✗ is the reward; the “work” tag checks the written equation.');
+    el.append(wl.el);
+    const rnd = () => { const r = () => 10 + Math.floor(Math.random() * 40); return `What is ${r()} + ${r()} + ${r()}?`; };
+    const inp = h(`<input type="text" value="What is 33 + 28 + 19?" style="flex:1">`);
+    const newP = h(`<button>New problem</button>`), go = h(`<button class="primary">Sample 16 × 2</button>`);
+    const rr = h(`<div class="row"></div>`); rr.append(inp, newP, go);
+    const out = h(`<div class="grid2" style="margin-top:12px"></div>`);
+    wl.body.append(rr, out);
+    const run = async () => {
+      out.innerHTML = '<div class="loading">Sampling</div>';
+      const [s, r] = await Promise.all([latest('sft'), latest('rl')].map(ck => post('/api/rollouts', { prompt: inp.value, ckpt: ck, n: 16, temperature: 0.8 })));
+      out.innerHTML = '';
+      for (const [lab, res, cls] of [['SFT model', s, 'stage-sft'], ['after GRPO', r, 'stage-rl']]) {
+        const ok = res.rewards.filter(x => x === 1).length;
+        const okValid = res.valid ? res.rewards.filter((x, k) => x === 1 && res.valid[k]).length : null;
+        const col = h(`<div><div><span class="pill ${cls}">${lab}</span> <b style="margin-left:8px">${ok}/16 correct</b>${okValid !== null ? ` <span style="color:var(--muted)">(${okValid} with valid work)</span>` : ''} <span style="color:var(--muted)">· answer ${res.truth}</span></div></div>`);
+        col.append(h(`<div class="samples" style="margin-top:8px">${res.responses.map((x, k) => `<div class="sample ${res.rewards[k] ? 'good' : 'bad'}" style="padding:4px 10px;font-size:12.5px">${res.rewards[k] ? '✓' : '✗'} ${esc(x)}${workMark(res.valid?.[k])}</div>`).join('')}</div>`));
+        out.append(col);
+      }
+    };
+    newP.onclick = () => { inp.value = rnd(); run(); };
+    go.onclick = run;
+    run();
 }
