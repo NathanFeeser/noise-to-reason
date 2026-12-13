@@ -10,7 +10,7 @@ export const KIND_COLORS = {
 const UNUSED_COLOR = '#475569';
 const AXIS_COLORS = ['#ff6b6b', '#4ade80', '#5cc8ff'];
 
-export function embed3d(container, points, { labelKinds = ['digit', 'color', 'name', 'animal', 'word', 'punct', 'special'], onPick, explainedVar = null } = {}) {
+export function embed3d(container, points, { labelKinds = ['digit', 'color', 'name', 'animal', 'word', 'punct', 'special'], onPick, onClear, explainedVar = null } = {}) {
   const S = createScene(container, { autoRotate: true });
   const { scene, camera, controls } = S;
   const R = 6;
@@ -90,9 +90,9 @@ export function embed3d(container, points, { labelKinds = ['digit', 'color', 'na
       const on = !set || set.has(p.id);
       const focus = hl && p.id === hl.focus;
       o.scale.setScalar(set ? (focus ? 3 : on ? 2.2 : 1) : 1);
-      o.material.transparent = !on; o.material.opacity = on ? 1 : 0.12;
+      o.material.transparent = !on; o.material.opacity = on ? 1 : 0.3;
       o.children.forEach(c => {
-        c.element.style.opacity = on ? 1 : 0.1;
+        c.element.style.opacity = on ? 1 : 0.38;
         c.element.style.fontWeight = focus ? '700' : '';
       });
     }
@@ -116,9 +116,15 @@ export function embed3d(container, points, { labelKinds = ['digit', 'color', 'na
     }
   });
   S.renderer.domElement.addEventListener('wheel', () => { wantDist = null; }, { passive: true });  // the user's own zoom wins
+  // A click picks a point. Clicking the picked point again, or empty space, clears the selection.
+  // Dragging to orbit also ends in a "click" event, so ignore any click where the pointer moved.
+  let downAt = null;
+  S.renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
   S.renderer.domElement.addEventListener('click', (e) => {
+    if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
     const hit = S.pick(e, objs.filter(o => o.visible));
-    if (hit) onPick?.(hit.object.userData.p);
+    if (hit && !(hl && hit.object.userData.p.id === hl.focus)) onPick?.(hit.object.userData.p);
+    else if (hl) onClear?.();
   });
 
   const retarget = () => { for (const o of objs) o.userData.target.copy(o.userData.raw).sub(center).multiplyScalar(R * zoom); };

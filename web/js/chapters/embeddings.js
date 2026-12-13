@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, ckptTimeline, esc, vis, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, ckptTimeline, esc, vis, tldr, recap, aside, formula, src, roadmap, onDispose } from '../ui.js';
 import { get, hasModel, checkpoints } from '../api.js';
 import { embed3d, KIND_COLORS } from '../viz/embed3d.js';
 
@@ -49,7 +49,7 @@ ${formula({
 <div class="try"><span class="box-label">Try this</span><ul>
 <li>Start at step 0: a tight ball with no structure. (Each vector is about 7× shorter than at the end; tick "auto-zoom" to enlarge it.)</li>
 <li>Step forward a few hundred ${T('step', 'steps')}. Digits, colors, names and animals pull into their own neighborhoods.</li>
-<li>Click <code>cow</code>, <code>red</code>, <code>7</code> or <code>Mia</code> and read the neighbor list.</li>
+<li>Press <b>cow</b>, <b>red</b>, <b>7</b> or <b>Mia</b> beside the picture (or click any point) and read the neighbor list. Click the point again, click empty space, or press Esc to clear.</li>
 </ul></div>
 <div class="prose">
 <p><b>Why do neighborhoods form?</b> Tokens that appear in the same contexts receive the same gradient pushes, so they move together.</p>
@@ -98,7 +98,7 @@ ${deeper([
 ])}
 `;
     if (!hasModel()) return;
-    const w = widget('Token embeddings in 3-D, through pretraining', 'Pick a checkpoint. Drag to orbit, scroll to zoom, click a point to list its nearest neighbors (cosine similarity in all 128 dimensions).');
+    const w = widget('Token embeddings in 3-D, through pretraining', 'Pick a checkpoint. Drag to orbit, scroll to zoom. Click a point to list its nearest neighbors (cosine similarity in all 128 dimensions); click it again, or click empty space, to clear.');
     root.querySelector('#w-embed').append(w.el);
     const legend = Object.entries(KIND_COLORS).map(([k, c]) => `<span><i style="background:${c};width:9px;height:9px;border-radius:50%"></i>${k}</span>`).join('');
     const pre = checkpoints('pretrain');
@@ -110,10 +110,25 @@ ${deeper([
     const box = h(`<div class="grid2" style="grid-template-columns: 1fr 260px"></div>`);
     const hudOut = h(`<div class="embed-hud" style="font-size:13px;color:var(--muted);margin:2px 0 8px;line-height:1.5"></div>`);
     const v3 = h(`<div class="viz3d" style="height:520px"><div class="legend chart-legend">${legend}<span><i style="background:#475569;width:9px;height:9px;border-radius:50%"></i>never seen</span></div></div>`);
-    const side = h(`<div class="side-panel"><h5>Nearest neighbors</h5><div class="nb" style="font-family:var(--mono);font-size:13px">Click a point, or type a word from the stories:</div><input type="text" style="min-width:0;width:100%;margin-top:8px" placeholder="e.g. cow, red, 7, Mia, then Enter"></div>`);
+    const side = h(`<div class="side-panel"><h5>Nearest neighbors</h5>
+      <div class="row quick" style="gap:6px;margin-bottom:8px">${['cow', 'red', '7', 'Mia'].map(t => `<button class="small" data-word="${t}">${t}</button>`).join('')}<button class="small clear" style="margin-left:auto" hidden>✕ clear</button></div>
+      <div class="nb" style="font-family:var(--mono);font-size:13px"></div><input type="text" style="min-width:0;width:100%;margin-top:8px" placeholder="or type a word, then Enter"></div>`);
     box.append(v3, side);
     w.body.append(tl, opts, hudOut, box);
-    const nb = side.querySelector('.nb'), hud = hudOut;  // explanation sits above the canvas so it never covers the axes
+    const nb = side.querySelector('.nb'), hud = hudOut;
+    const clearBtn = side.querySelector('.clear'), wordBox = side.querySelector('input');
+    const NB_HINT = 'Click a point in the picture, or one of the tokens above.';
+    function clearPick() {
+      picked = null; viz?.highlight([]);
+      nb.textContent = NB_HINT; clearBtn.hidden = true; wordBox.value = '';
+      side.querySelectorAll('.quick [data-word]').forEach(b => b.classList.remove('on'));
+    }
+    nb.textContent = NB_HINT;
+    clearBtn.onclick = clearPick;
+    side.querySelectorAll('.quick [data-word]').forEach(b => { b.onclick = () => neighbors({ word: b.dataset.word }); });
+    const onKey = (e) => { if (e.key === 'Escape' && picked != null) clearPick(); };
+    document.addEventListener('keydown', onKey);
+    onDispose(() => document.removeEventListener('keydown', onKey));  // explanation sits above the canvas so it never covers the axes
     const zoomBox = opts.querySelector('.zoom'), unusedBox = opts.querySelector('.unused');
     async function neighbors(q) {
       try {
@@ -122,12 +137,15 @@ ${deeper([
         nb.innerHTML = `<div style="margin-bottom:6px">token <b>${vis(r.token)}</b>${r.seen_in_training ? '' : ' <span style="color:var(--bad)">(never seen in training)</span>'}</div>` +
           r.neighbors.map(n => `<div style="display:flex;justify-content:space-between"><span>${vis(n.text)}</span><span style="color:var(--muted)">${n.cos.toFixed(2)}</span></div>`).join('');
         viz?.highlight([r.id, ...r.neighbors.map(n => n.id)], r.id);
+        clearBtn.hidden = false;
+        side.querySelectorAll('.quick [data-word]').forEach(b => b.classList.toggle('on', b.dataset.word === r.token.trim()));
       } catch (e) {
+        picked = null; clearBtn.hidden = true;
         nb.innerHTML = `<div style="color:var(--bad);font-family:var(--sans)">${esc(e.message)}</div>`;
         viz?.highlight([]);
       }
     }
-    side.querySelector('input').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v) neighbors({ word: v }); else { picked = null; viz?.highlight([]); } });
+    side.querySelector('input').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v) neighbors({ word: v }); else clearPick(); });
     // auto-zoom: center on THIS checkpoint's average (seen tokens) and scale its cloud to fill the box
     function viewOf(r) {
       if (!zoomBox.checked && !r._force) return { zoom: 1, center: [0, 0, 0] };
@@ -162,7 +180,7 @@ ${deeper([
       const r = await get('/api/embeddings', { ckpt: id });
       last = r;
       if (!viz) {
-        viz = embed3d(v3, r.points, { onPick: (p) => neighbors({ id: p.id }), explainedVar: r.explained_var });
+        viz = embed3d(v3, r.points, { onPick: (p) => neighbors({ id: p.id }), onClear: clearPick, explainedVar: r.explained_var });
         viz.update(r.points, viewOf(r));
         viz.setShowUnused(unusedBox.checked);
       } else viz.update(r.points, viewOf(r));
