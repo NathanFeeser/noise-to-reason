@@ -245,3 +245,17 @@ export function installTooltips() {
     if (a && !a.contains(e.relatedTarget)) { cur = null; tip.classList.remove('show'); }
   });
 }
+
+/** A term that opens a sentence, list item or table cell gets a capital letter ("Backpropagation computes…"). */
+export function capitalizeTerms(root) {
+  for (const a of root.querySelectorAll('a.term')) {
+    const first = a.textContent[0];
+    if (!first || first === first.toUpperCase()) continue;
+    const block = a.closest('p, li, td, th, dd, dt, summary, h1, h2, h3, h4, h5, div');
+    if (!block) continue;
+    const r = document.createRange();
+    r.setStart(block, 0); r.setEndBefore(a);
+    const before = r.toString().replace(/\s+$/, '');
+    if (before === '' || (/[.!?]$/.test(before) && !/\b(e\.g|i\.e|vs|etc|al)\.$/.test(before))) a.textContent = first.toUpperCase() + a.textContent.slice(1);
+  }
+}

@@ -63,7 +63,20 @@ scripts/deploy_cloudrun.sh YOUR-PROJECT-ID      # a Google Cloud project with bi
 13. Inference & serving (KV cache, speculative decoding, quantization)
 14. The frontier, December 2026 (sourced; see `docs/research-2026-12.md`)
 
-The guide also has a Training Lab, a Glossary (every acronym is defined and hover-linked) and a Library of courses, books, code and papers.
+The guide also has a Training Lab, a code browser ("Read the code"), a Glossary (every acronym is defined and hover-linked) and a Library of courses, books, code and papers.
+
+### How a chapter is laid out
+
+Every chapter follows the same order, so a reader always knows where they are:
+
+1. a "you are here" strip and an **In this chapter** box with the main points in plain words
+2. each idea in short paragraphs, followed straight away by the live widget that shows it
+3. **formula cards**: the plain-language reading first, then the formula, a key to every symbol, and the lines of code that compute it
+4. **code shown in place**, pulled from `llm/` by the server (`/api/source`), so it can never drift from what is running; each block links to the full file in the guide and to GitHub
+5. fold-away boxes for optional depth (derivations, caveats, what production models do)
+6. **Key ideas to keep**, and a pointer to the next chapter
+
+The helpers for all of this (`tldr`, `recap`, `aside`, `formula`, `src`, `roadmap`) are at the bottom of `web/js/ui.js`.
 
 ## Code map
 

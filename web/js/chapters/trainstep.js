@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, ckptTimeline, slider, vis, esc, rgb, seqColor, probBars } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, ckptTimeline, slider, vis, esc, rgb, seqColor, probBars, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { post, hasModel, checkpoints } from '../api.js';
 import { createScene, THREE } from '../viz/scene3d.js';
 
@@ -8,41 +8,68 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 8 · Part II</div>
 <h1>Trace one training step</h1>
-<p class="lede">Here is the loop from the last chapter, run for real on our ${T('transformer')}: one sequence in, one loss out, ~800k gradients back, one update.
-Then the same sequence again, to see whether the loss went down.</p>
+<p class="lede">Here is the loop from the last chapter, run for real on our ${T('transformer')}: one sequence in, one loss out, ~800k gradients back, one update.</p>
+${roadmap('trainstep')}
+${tldr([
+  'One training step has five parts: sample text, predict, measure the loss, compute gradients, update.',
+  'You can run a real step below and see whether the loss went down.',
+  'Some tokens are easy to predict and some are impossible. The loss shows which.',
+  'The real training loop is about ten lines of code.',
+])}
 <div class="prose">
+<h2>The step, in order</h2>
 <ol class="flow-steps">
-<li><b>Sample</b> a window of 32 tokens from held-out text. The inputs are tokens $0..31$, and the targets are the same text shifted by one: tokens $1..32$.</li>
-<li><b>Forward:</b> run the transformer and get a next-token distribution at every position.</li>
-<li><b>Loss:</b> the ${T('ce')} at each position, averaged into one number.</li>
-<li><b>Backward:</b> <code>loss.backward()</code> runs ${T('backprop')}. Every parameter tensor gets a <code>.grad</code> of the same shape.</li>
-<li><b>Update:</b> $\theta \leftarrow \theta - \eta\,g$, where $\eta$ is the ${T('lr')} and $g$ the gradient. To keep this page readable we use plain ${T('sgd')}; the real pipeline uses ${T('muon')} + ${T('adamw')}.</li>
+<li><b>Sample</b> a window of 32 tokens from held-out text. The inputs are tokens 0–31. The targets are the same text shifted by one: tokens 1–32.</li>
+<li><b>Forward.</b> Run the transformer and get a next-token distribution at every position.</li>
+<li><b>Loss.</b> The ${T('ce')} at each position, averaged into one number.</li>
+<li><b>Backward.</b> <code>loss.backward()</code> runs ${T('backprop')}. Every parameter tensor gets a <code>.grad</code> of the same shape.</li>
+<li><b>Update.</b> Move each parameter against its gradient, scaled by the ${T('lr')}.</li>
 <li><b>Re-measure</b> the same sequence. Did each position's loss go down?</li>
 </ol>
-<p>Choose an <b>early checkpoint</b> (step 25–100) to see large losses and large gradients, or the final one to see a model that has little left to learn on this text.
-Then try a big learning rate: with $\eta = 0.5$ the step overshoots and the loss usually goes <i>up</i>, the same "too large and you diverge" from the last chapter, now on a real model.</p>
+<p>To keep this page readable, step 5 here uses plain ${T('sgd')}. The real pipeline uses ${T('muon')} + ${T('adamw')}.</p>
 </div>
 <div id="w-step"></div>
+<div class="try"><span class="box-label">Try this</span><ul>
+<li>Choose an <b>early checkpoint</b> (step 25–100): large losses, large gradients.</li>
+<li>Choose the <b>final</b> one: a model with little left to learn on this text.</li>
+<li>Set the learning rate to 0.5. The step overshoots and the loss usually goes <i>up</i>: "too large and you diverge" from the last chapter, on a real model.</li>
+</ul></div>
+<div class="prose">
+<h2>The real loop</h2>
+<p>This is what pretraining runs 2,500 times. Steps 1–5 above are the lines below, in the same order.</p>
+</div>
+${src('llm/pipeline.py', 'Run.pretrain', { open: true, from: 'ix = torch.randint', to: 'o.step()', note: '<code>x</code> is the input, <code>y</code> is the same text shifted by one. Then forward, backward, clip, update.' })}
 <div class="prose">
 <h2>What to notice</h2>
-<ul>
-<li><b>Easy vs. hard tokens.</b> After training, <code>moo</code> following "A cow says" costs almost nothing, and so does the answer to a two-number sum, while the next name in a story
-or the randomly chosen numbers in a sum stay expensive. Those carry real uncertainty: nothing in the context determines them.</li>
-<li><b>The gradient doesn't vanish with depth.</b> The 3-D bars show $\lVert\partial\mathcal{L}/\partial x\rVert$, how strongly the loss depends on the ${T('residual')} at each layer and position (log scale).
-Before residual connections and normalization, the gradient shrank layer by layer on its way down: the "vanishing gradient" problem. In our model it does the opposite and <i>grows</i> toward the embedding.
-That's not a bug. The residual stream grows as it goes up (at step 40 its size ‖x‖ rises from about 0.5 at the embedding to 2 at the top; in the final model, from under 2 to about 5,000),
-and each block normalizes its input before using it, so nudging a small vector changes the normalized result much more than nudging a big one.
-The widget lists ‖x‖ for each row under the bars so you can see this.</li>
-<li><b>One step helps this sequence, and slightly changes everything.</b> We moved all parameters to fit 32 tokens. Real training averages gradients over a ${T('batch')} of many
-sequences (ours: 32 × 128 tokens; frontier runs: tens of millions), so each step improves the average instead of overfitting one example.</li>
-</ul>
+<h3>Easy tokens and hard tokens</h3>
+<p>After training, some tokens cost almost nothing: <code>moo</code> after "A cow says", or the answer to a two-number sum.</p>
+<p>Others stay expensive: the next name in a story, or the randomly chosen numbers in a sum. Nothing in the context determines them, so no model could predict them. That uncertainty is real.</p>
+<h3>One step helps this sequence, and slightly changes everything</h3>
+<p>We just moved all the parameters to fit 32 tokens. Real training averages the gradients over a ${T('batch')} of many sequences (ours: 32 × 128 tokens; frontier runs: tens of millions). Each step then improves the average instead of overfitting one example.</p>
+<h3>The gradient doesn't vanish with depth</h3>
+<p>The 3-D bars show how strongly the loss depends on the ${T('residual')} at each layer and position (log scale).</p>
+<p>In old networks without residual connections and normalization, the gradient shrank layer by layer on its way down: the "vanishing gradient" problem. In our model it does the opposite and <i>grows</i> toward the embedding. That is not a bug.</p>
 </div>
-${callout('', 'Mixed precision & scale', `Frontier runs compute this exact loop in ${T('mixed_precision', 'mixed precision')}: most math in low-precision ${T('bf16')} or ${T('fp8')} numbers, with a higher-precision copy of the weights for the update.
-They run across thousands of ${T('gpu', 'GPUs')}, using several kinds of ${T('parallelism')}: the batch is split across GPUs (data parallelism), and the model itself is split too:
-each matrix across several GPUs (tensor parallelism), groups of layers on different GPUs (pipeline parallelism), and ${T('moe')} experts on different GPUs (expert parallelism).
-Their gradients are averaged over a high-speed network before every update.
-The math on this page doesn't change; the plumbing is the whole <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook" target="_blank">Ultra-Scale Playbook</a>.`)}
-${codeRef('llm/server.py: /api/train_step · llm/pipeline.py: Run.pretrain() inner loop')}
+${aside('Why', 'Why the gradient grows toward the bottom', `<p>The bars plot $\\lVert\\partial\\mathcal{L}/\\partial x\\rVert$: the size of the gradient with respect to the residual vector $x$.</p>
+<p>The residual stream grows as it goes up. At step 40 its size $\\lVert x\\rVert$ rises from about 0.5 at the embedding to 2 at the top. In the final model it rises from under 2 to about 5,000.</p>
+<p>Each block normalizes its input before using it. So nudging a small vector changes the normalized result much more than nudging a big one, and the small vectors at the bottom get the larger gradients.</p>
+<p>The widget lists $\\lVert x\\rVert$ for each row under the bars so you can see this.</p>`)}
+${aside('In production · 2026', 'The same loop on thousands of GPUs', `<p>Frontier runs compute this exact loop in ${T('mixed_precision', 'mixed precision')}: most math in low-precision ${T('bf16')} or ${T('fp8')} numbers, with a higher-precision copy of the weights for the update.</p>
+<p>They run across thousands of ${T('gpu', 'GPUs')}, using several kinds of ${T('parallelism')}:</p>
+<ul>
+<li>the batch is split across GPUs (data parallelism)</li>
+<li>each matrix is split across several GPUs (tensor parallelism)</li>
+<li>groups of layers sit on different GPUs (pipeline parallelism)</li>
+<li>${T('moe')} experts sit on different GPUs (expert parallelism)</li>
+</ul>
+<p>Their gradients are averaged over a high-speed network before every update. The math on this page doesn't change; the plumbing is the whole <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook" target="_blank">Ultra-Scale Playbook</a>.</p>`)}
+${recap([
+  'A training step is: sample, forward, loss, backward, update.',
+  'The targets are simply the input text shifted by one token.',
+  'Loss is high where the next token is truly unpredictable, and that is fine.',
+  'Batches make each step improve the average, not one example.',
+], `one step barely changes the model. <a href="#/pretrain">Pretraining</a> runs it 2,500 times and shows what emerges.`)}
+${src('llm/server.py', 'train_step', { note: 'The code behind the widget on this page: one plain-SGD step on a copy of the model.' })}
 ${deeper([
   ["Let's reproduce GPT-2 (124M)", 'https://www.youtube.com/watch?v=l8pRSuU81PU', 'Karpathy. A full training loop, then all the speed tricks'],
   ['nanoGPT train.py', 'https://github.com/karpathy/nanoGPT/blob/master/train.py', '~300 lines: the canonical minimal pretraining loop'],

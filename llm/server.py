@@ -11,6 +11,7 @@ rate limit. Request sizes are capped in both modes.
 
 from __future__ import annotations
 
+import ast
 import copy
 import os
 import re
@@ -35,7 +36,9 @@ app = FastAPI(title="Noise to Reason")
 
 PUBLIC = os.environ.get("ATLAS_PUBLIC", "").lower() in ("1", "true", "yes")
 SPACE_ID = os.environ.get("SPACE_ID")  # set by Hugging Face Spaces, e.g. "someone/noise-to-reason"
-SOURCE_URL = os.environ.get("ATLAS_SOURCE_URL") or (f"https://huggingface.co/spaces/{SPACE_ID}/tree/main" if SPACE_ID else None)
+# where the code lives: "View on GitHub" links in the guide point at files and line ranges under this address
+REPO_URL = os.environ.get("ATLAS_REPO_URL", "https://github.com/NathanFeeser/noise-to-reason")
+SOURCE_URL = os.environ.get("ATLAS_SOURCE_URL") or (f"https://huggingface.co/spaces/{SPACE_ID}/tree/main" if SPACE_ID else REPO_URL)
 RATE_PER_MIN = int(os.environ.get("ATLAS_RATE_PER_MIN", "240"))
 if PUBLIC:  # a shared small machine: keep each request from grabbing every core
     torch.set_num_threads(int(os.environ.get("ATLAS_TORCH_THREADS", "1")))  # tiny matmuls: 1 thread is fastest
@@ -697,6 +700,37 @@ def train_events(since: int = 0):
 @app.get("/")
 def index():
     return FileResponse(WEB / "index.html")
+
+
+
+# ------------------------------------------------------------------ the guide's own source code
+@lru_cache(maxsize=1)
+def _source_index():
+    """Every file in llm/ with the line range of each function, class and method, so the guide
+    can show the real code next to the text that explains it (never a retyped copy)."""
+    files = {}
+    for path in sorted((ROOT / "llm").glob("*.py")):
+        text = path.read_text()
+        if not text.strip():
+            continue
+        symbols = {}
+
+        def walk(body, prefix=""):
+            for node in body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+                    symbols[prefix + node.name] = [first, node.end_lineno]
+                    if isinstance(node, ast.ClassDef):
+                        walk(node.body, prefix + node.name + ".")
+
+        walk(ast.parse(text).body)
+        files[f"llm/{path.name}"] = {"text": text, "symbols": symbols}
+    return {"repo": REPO_URL, "branch": "main", "files": files}
+
+
+@app.get("/api/source")
+def source():
+    return _source_index()
 
 
 # per-visitor rate limit for the API in public mode: a sliding one-minute window, in memory (one process)

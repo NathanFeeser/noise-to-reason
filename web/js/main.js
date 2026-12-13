@@ -1,6 +1,6 @@
 import { refreshStatus, state, get } from './api.js';
-import { installTooltips, resetTerms } from './glossary.js';
-import { disposeAll, renderMath, esc } from './ui.js';
+import { installTooltips, resetTerms, capitalizeTerms } from './glossary.js';
+import { disposeAll, renderMath, esc, hydrateSource } from './ui.js';
 
 // Chapter order = reading order. Each module exports { title, part, render(root, arg) }.
 const CHAPTERS = [
@@ -20,6 +20,7 @@ const CHAPTERS = [
   ['inference', 'Part IV · Serving & the frontier'],
   ['frontier', 'Part IV · Serving & the frontier'],
   ['lab', 'Workbench'],
+  ['code', 'Workbench'],
   ['glossary', 'Workbench'],
   ['library', 'Workbench'],
 ];
@@ -28,9 +29,16 @@ const TITLES = {
   mlp: 'MLPs & neurons', forward: 'Trace a forward pass (3D)', sampling: 'Logits, softmax & sampling',
   loss: 'Loss & gradient descent', trainstep: 'Trace one training step', pretrain: 'Pretraining: gibberish → fluency',
   sft: 'Supervised fine-tuning', preferences: 'Preferences: RLHF & DPO', rl: 'RL with verifiable rewards (GRPO)',
-  inference: 'Inference & serving', frontier: 'The frontier (Dec 2026)', lab: 'Training Lab', glossary: 'Glossary', library: 'Library & books',
+  inference: 'Inference & serving', frontier: 'The frontier (Dec 2026)', lab: 'Training Lab', code: 'Read the code', glossary: 'Glossary', library: 'Library & books',
 };
 const NUMBERED = CHAPTERS.filter(([, p]) => p.startsWith('Part') || p === 'Start here').map(([id]) => id);
+
+// chapters the reader has opened, so the sidebar shows progress through the guide
+const seen = new Set(JSON.parse(localStorage.getItem('atlas.seen') || '[]'));
+function markSeen(id) {
+  if (!NUMBERED.includes(id) || seen.has(id)) return;
+  seen.add(id); localStorage.setItem('atlas.seen', JSON.stringify([...seen]));
+}
 
 function buildToc(active) {
   const toc = document.getElementById('toc');
@@ -38,7 +46,7 @@ function buildToc(active) {
   for (const [id, p] of CHAPTERS) {
     if (p !== part) { out += `<div class="part">${p}</div>`; part = p; }
     const n = NUMBERED.indexOf(id);
-    out += `<a href="#/${id}" class="${id === active ? 'active' : ''}"><span class="num">${n >= 0 ? String(n).padStart(2, '0') : '·'}</span><span>${TITLES[id]}</span></a>`;
+    out += `<a href="#/${id}" class="${id === active ? 'active' : ''}"><span class="num">${n >= 0 ? String(n).padStart(2, '0') : '·'}</span><span>${TITLES[id]}</span>${seen.has(id) && id !== active ? '<span class="seen" title="visited">✓</span>' : ''}</a>`;
   }
   toc.innerHTML = out;
 }
@@ -62,7 +70,8 @@ let current = null, routeGen = 0;
 async function route() {
   const gen = ++routeGen;  // a slow chapter that is still rendering must not touch the page after we navigate away
   const hash = location.hash.replace(/^#\/?/, '') || 'welcome';
-  const [id, arg] = hash.split('/');
+  const [id, ...rest] = hash.split('/');
+  const arg = rest.join('/') || undefined;
   const known = TITLES[id] ? id : 'welcome';
   disposeAll();
   document.getElementById('sidebar').classList.remove('open');
@@ -94,7 +103,10 @@ async function route() {
   nav.className = 'chapter-nav';
   nav.innerHTML = `${prev ? `<a href="#/${prev[0]}"><small>← previous</small>${TITLES[prev[0]]}</a>` : '<span></span>'}${next ? `<a href="#/${next[0]}" style="text-align:right"><small>next →</small>${TITLES[next[0]]}</a>` : ''}`;
   root.append(nav);
+  capitalizeTerms(root);
   renderMath(root);
+  hydrateSource(root);  // fills every src() placeholder with the real code from llm/
+  markSeen(known);
   document.title = `${TITLES[known]} — Noise to Reason`;
   if (arg && mod?.default.focus) requestAnimationFrame(() => { if (gen === routeGen) mod.default.focus(page, arg); });
 }

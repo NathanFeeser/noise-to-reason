@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, lineChart, smooth, esc, vis, slider } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, lineChart, smooth, esc, vis, slider, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { get, post, hasModel, checkpoints, state } from '../api.js';
 
 // Centered moving average whose window grows with the step, so the fast early drop isn't smeared (an
@@ -18,56 +18,99 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 9 · Part II</div>
 <h1>Pretraining: from gibberish to fluency</h1>
-<p class="lede">Run the training step from the last chapter 2,500 times on 10 million ${T('token', 'tokens')}. This chapter shows what changes along the way, and how the same recipe scales to the trillions of tokens behind frontier models.</p>
+<p class="lede">Run the training step from the last chapter 2,500 times on 10 million ${T('token', 'tokens')}. This chapter shows what changes along the way.</p>
+${roadmap('pretrain')}
+${tldr([
+  `${T('pretraining')} has one goal: predict the next token of ordinary text. No labels, no instructions.`,
+  'To predict well, the model has to pick up spelling, grammar, facts and some reasoning.',
+  'Easy patterns are learned first and real computation last. You can scrub through it below.',
+  'The same recipe, scaled up by many orders of magnitude, produces frontier models.',
+])}
 <div class="prose">
 <h2>The objective is just next-token prediction</h2>
-<p>${T('pretraining')} minimizes ${T('ce')} on raw text, nothing more. No labels, no instructions, no notion of "question" or "answer". Yet to predict well, a model has to pick up spelling,
-grammar, facts, ${T('icl')} and some reasoning, because all of those make the next token more predictable. The result is a ${T('base_model')}: an excellent continuer of text.</p>
+<p>Pretraining minimizes ${T('ce')} on raw text, nothing more. There is no notion of "question" or "answer".</p>
+<p>Yet spelling, grammar, facts, ${T('icl')} and some reasoning all make the next token more predictable. So the model picks them up as a side effect.</p>
+<p>The result is a ${T('base_model')}: an excellent continuer of text.</p>
 <h2>Our data: TinyWorld</h2>
-<p>We generate 60,000 tiny documents from templates: stories ("Mia had a red ball…"), facts ("A cow says moo."), and sums ("23 + 45 = 68."), about 2.2M tokens in total.
-The world is small but consistent, so a model this size can actually learn it in a few minutes. Every ${T('step')} trains on 32 random 128-token windows (4,096 tokens).</p>
+<p>We generate 60,000 tiny documents from templates, about 2.2M tokens in total:</p>
+<ul>
+<li><b>stories:</b> "Mia had a red ball…"</li>
+<li><b>facts:</b> "A cow says moo."</li>
+<li><b>sums:</b> "23 + 45 = 68."</li>
+</ul>
+<p>The world is small but consistent, so a model this size can learn it in a few minutes. Every ${T('step')} trains on 32 random 128-token windows (4,096 tokens).</p>
 </div>
 <div id="w-corpus"></div>
+${src('llm/data.py', 'pretrain_doc', { note: 'How one document is generated: pick a story, some facts, or some sums.' })}
+<div class="prose">
+<h2>Watching it learn</h2>
+<p>First the loss curve. It starts at the random-guess value of about 6.25 ${T('nat', 'nats')} and falls quickly.</p>
+</div>
 <div id="w-curves"></div>
+<p class="lead-in"><b>Now read what the model writes</b> at each saved checkpoint. Same prompts, same random seed, so every difference comes from the weights.</p>
 <div id="w-time"></div>
 <div id="w-compare"></div>
 <div class="prose">
 <h2>What gets learned, and in what order</h2>
-<p>Scrub the checkpoints above and you'll see roughly this sequence (exact steps vary from run to run):</p>
-<ol>
-<li><b>Step 0:</b> random tokens. The loss ≈ $\ln 516 \approx 6.25$ ${T('nat', 'nats')}, the uniform-guess baseline (every one of the 516 tokens equally likely).</li>
-<li><b>~10–25 steps:</b> token frequencies. Spaces, "the" and periods become likely, but there is no word order yet.</li>
-<li><b>~40–60 steps:</b> local grammar. "went to the park" appears, but facts get mixed up ("The frog said quack").</li>
-<li><b>~100–300 steps:</b> facts and consistent stories (a cow says moo, the sky is blue).</li>
-<li><b>~800–2,500 steps:</b> arithmetic. Some sums come out right around step 800, but "23 + 45 =" is still wrong at step 1,200 (69) and first right at 1,800.
-Sums need actual computation, not just recall.</li>
-</ol>
-<p>Easy statistics come first and hard computation comes last. Large models show the same broad pattern over trillions of tokens.</p>
-
-<h2>Scaling laws: planning a real run</h2>
-<p>Pretraining is expensive, so labs predict results before spending the money. ${T('scaling_laws')} find that loss falls as a smooth power law in model size $N$ (parameters),
-data $D$ (tokens) and compute $C$. A forward + backward pass costs about 6 ${T('flops')} per parameter per token:</p>
-<div class="mathbox">$$C \approx 6\,N\,D \qquad\qquad \mathcal{L}(N, D) \approx E + \frac{A}{N^{\alpha}} + \frac{B}{D^{\beta}}\quad(\text{Hoffmann et al. 2022})$$</div>
-<p>${T('chinchilla')} showed that, for a fixed compute budget, $N$ and $D$ should grow together at roughly <b>20 tokens per parameter</b>. Modern models deliberately "overtrain" far past that
-(Llama 3 8B saw ~15T tokens, almost 2,000 per parameter), because a smaller model trained longer is cheaper to <i>serve</i> to millions of users.</p>
+<p>Scrub the checkpoints above and you'll see roughly this sequence. Exact steps vary from run to run.</p>
+<table class="t">
+<tr><th>steps</th><th>what appears</th><th>what it looks like</th></tr>
+<tr><td class="mono">0</td><td>nothing</td><td>Random tokens. Loss ≈ $\ln 516 \approx 6.25$: every one of the 516 tokens equally likely.</td></tr>
+<tr><td class="mono">~10–25</td><td>token frequencies</td><td>Spaces, "the" and periods become likely. No word order yet.</td></tr>
+<tr><td class="mono">~40–60</td><td>local grammar</td><td>"went to the park" appears, but facts get mixed up ("The frog said quack").</td></tr>
+<tr><td class="mono">~100–300</td><td>facts and consistent stories</td><td>A cow says moo. The sky is blue.</td></tr>
+<tr><td class="mono">~800–2,500</td><td>arithmetic</td><td>Some sums come out right around step 800. "23 + 45 =" is still wrong at step 1,200 (69) and first right at 1,800.</td></tr>
+</table>
+<p><b>The pattern:</b> easy statistics first, hard computation last. Sums need actual computation, not just recall. Large models show the same broad pattern over trillions of tokens.</p>
 </div>
+${src('llm/pipeline.py', 'Run.pretrain', { note: 'The whole pretraining stage: build the model, loop 2,500 times, save a checkpoint at the steps you just scrubbed through.' })}
+<div class="prose">
+<h2>Planning a real run: scaling laws</h2>
+<p>Pretraining a large model is expensive, so labs predict the result before spending the money. Two rules of thumb do most of the work.</p>
+<h3>Rule 1: what a run costs</h3>
+</div>
+${formula({
+  say: 'Compute ≈ 6 × (number of parameters) × (number of training tokens).',
+  tex: html`C \approx 6\,N\,D`,
+  where: [
+    [html`C`, `total compute, in ${T('flops')}`],
+    [html`N`, 'the number of parameters in the model'],
+    [html`D`, 'the number of tokens it trains on'],
+    [html`6`, 'a forward plus backward pass costs about 6 floating-point operations per parameter per token'],
+  ],
+})}
 <div id="w-scale"></div>
 <div class="prose">
-<h2>How the frontier does it (2025–2026)</h2>
-<ul>
-<li><b>Data is most of the work.</b> Web crawls (Common Crawl) are extracted, language-filtered, ${T('dedup', 'deduplicated')} and quality-filtered by small classifier models
-(FineWeb-Edu, ${T('dclm')}). A growing share is ${T('synthetic')}: web pages rephrased by other ${T('llm', 'LLMs')} into cleaner Q&A or textbook style (Nemotron-CC). Frontier token budgets in 2026 are around <b>15–45 trillion</b>
-(Qwen3: 36T; DeepSeek-V4: 32–33T; DeepSeek-V4.1-Flash: 45T).</li>
-<li><b>Curricula.</b> Training ends with ${T('midtraining')}: as the learning rate decays, the mix shifts toward high-quality math, code, reasoning and agent transcripts. Context length is
-extended in stages (DeepSeek-V4: 4K → 16K → 64K → 1M tokens), with ${T('rope')} rescaling such as ${T('yarn')}.</li>
-<li><b>Optimizers & precision.</b> ${T('adamw')} is still common, and ${T('muon')} has spread since Kimi K2 (2025) showed it stable at trillion-parameter scale. ${T('fp8')} matrix multiplies are increasingly common, and ${T('fp4')} training has begun.</li>
-<li><b>Schedules.</b> ${T('wsd')} or warmup + constant + short decay, so checkpoints can be branched and data mixes tested cheaply.</li>
-</ul>
+<h3>Rule 2: how good it will be</h3>
+<p>${T('scaling_laws')} find that the loss falls smoothly and predictably as you add parameters and data. Each one gives diminishing returns, and there is a floor you can't get below.</p>
 </div>
-${callout('modern', 'Want to try a real (small) run?', `Karpathy's <a href="https://github.com/karpathy/nanochat" target="_blank">nanochat</a> trains a GPT-2-grade chat model end to end on one node of eight NVIDIA H100 ${T('gpu', 'GPUs')} in about 2 hours (roughly 50 USD),
-using Muon and the 2026 ClimbMix data mix, and keeps a leaderboard of "time to GPT-2". Hugging Face's <a href="https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook" target="_blank">Smol Training Playbook</a>
-documents every decision behind training SmolLM3, including the failures.`)}
-${codeRef('llm/data.py: pretrain_corpus() · llm/pipeline.py: Run.pretrain()')}
+${aside('The math', 'The scaling-law formula', `${formula({
+  say: 'Loss = a floor you can\'t beat, plus a penalty for being too small, plus a penalty for too little data. Both penalties shrink as a power law.',
+  tex: html`\mathcal{L}(N, D) \approx E + \frac{A}{N^{\alpha}} + \frac{B}{D^{\beta}}`,
+  where: [
+    [html`E`, 'the irreducible loss: the true unpredictability of text'],
+    [html`A / N^{\alpha}`, 'the penalty for limited model size. It shrinks as parameters $N$ grow'],
+    [html`B / D^{\beta}`, 'the penalty for limited data. It shrinks as tokens $D$ grow'],
+    [html`A, B, \alpha, \beta`, 'constants fitted from many small training runs'],
+  ],
+  note: 'From Hoffmann et al. 2022 (the Chinchilla paper).',
+})}`)}
+<div class="prose">
+<p><b>How to split a budget.</b> ${T('chinchilla')} showed that, for a fixed compute budget, parameters and data should grow together at roughly <b>20 tokens per parameter</b>.</p>
+<p><b>Why labs ignore that on purpose.</b> Modern models deliberately "overtrain" far past it. Llama 3 8B saw ~15T tokens, almost 2,000 per parameter. A smaller model trained longer is cheaper to <i>serve</i> to millions of users.</p>
+</div>
+${aside('In production · 2026', 'How the frontier pretrains (2025–2026)', `<p><b>Data is most of the work.</b> Web crawls (Common Crawl) are extracted, language-filtered, ${T('dedup', 'deduplicated')} and quality-filtered by small classifier models (FineWeb-Edu, ${T('dclm')}). A growing share is ${T('synthetic')}: web pages rephrased by other ${T('llm', 'LLMs')} into cleaner Q&A or textbook style (Nemotron-CC). Frontier token budgets in 2026 are around <b>15–45 trillion</b> (Qwen3: 36T; DeepSeek-V4: 32–33T; DeepSeek-V4.1-Flash: 45T).</p>
+<p><b>Curricula.</b> Training ends with ${T('midtraining')}: as the learning rate decays, the mix shifts toward high-quality math, code, reasoning and agent transcripts. Context length is extended in stages (DeepSeek-V4: 4K → 16K → 64K → 1M tokens), with ${T('rope')} rescaling such as ${T('yarn')}.</p>
+<p><b>Optimizers & precision.</b> ${T('adamw')} is still common, and ${T('muon')} has spread since Kimi K2 (2025) showed it stable at trillion-parameter scale. ${T('fp8')} matrix multiplies are increasingly common, and ${T('fp4')} training has begun.</p>
+<p><b>Schedules.</b> ${T('wsd')} or warmup + constant + short decay, so checkpoints can be branched and data mixes tested cheaply.</p>`)}
+${aside('Hands-on', 'Want to try a real (small) run?', `<p>Karpathy's <a href="https://github.com/karpathy/nanochat" target="_blank">nanochat</a> trains a GPT-2-grade chat model end to end on one node of eight NVIDIA H100 ${T('gpu', 'GPUs')} in about 2 hours (roughly 50 USD), using Muon and the 2026 ClimbMix data mix, and keeps a leaderboard of "time to GPT-2".</p>
+<p>Hugging Face's <a href="https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook" target="_blank">Smol Training Playbook</a> documents every decision behind training SmolLM3, including the failures.</p>`)}
+${recap([
+  'Pretraining is next-token prediction on plain text, repeated many times.',
+  'Skills appear in order of difficulty: frequencies, grammar, facts, then computation.',
+  'The result is a base model: it continues text, but it doesn\'t know it is supposed to answer you.',
+  'Cost is about 6 × parameters × tokens, and loss falls predictably as both grow.',
+], `a base model completes text. <a href="#/sft">Supervised fine-tuning</a> teaches it to hold a conversation.`)}
 ${deeper([
   ['FineWeb: decanting the web for the finest text data', 'https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1', 'how a 15T-token web dataset is built'],
   ['Training Compute-Optimal LLMs (Chinchilla)', 'https://arxiv.org/abs/2203.15556', 'Hoffmann et al. 2022'],

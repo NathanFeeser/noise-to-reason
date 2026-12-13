@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, heatmap, tokenChips, slider, vis, esc, probBars, rgb, seqColor, onDispose } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, heatmap, tokenChips, slider, vis, esc, probBars, rgb, seqColor, onDispose, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { post, hasModel, latest } from '../api.js';
 
 export default {
@@ -7,53 +7,110 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 3 · Part I</div>
 <h1>Attention</h1>
-<p class="lede">Attention is the only place in a transformer where information moves <i>between</i> positions.
-Everything else processes each token on its own.</p>
+<p class="lede">Attention is the only place in a transformer where information moves <i>between</i> positions. Everything else processes each token on its own.</p>
+${roadmap('attention')}
+${tldr([
+  `With ${T('attention')}, each token looks back at the earlier tokens and copies in the information it needs.`,
+  'It decides where to look by comparing a <b>query</b> ("what am I looking for?") with every earlier token\'s <b>key</b> ("what do I offer?").',
+  'The result is a set of weights that sum to 100%. You can see the real weights of our model below.',
+  `Word order comes from rotating queries and keys by an angle that depends on position. This is ${T('rope')}.`,
+])}
 <div class="prose">
 <h2>The idea: every token asks a question</h2>
-<p>To predict what follows "<i>Zoe has a pink kite. What color is the kite? The kite is</i>", the last position needs the word "pink" from far back.
-${T('attention')} lets each position build a ${T('qkv', 'query')} vector ("I'm looking for a color word attached to <i>kite</i>"),
-compare it against a <i>key</i> vector from every earlier position, and its own ("I'm a color word"), and pull in a weighted mix of their <i>value</i> vectors.</p>
-<h2>The math, one head</h2>
-<p>Stack the ${T('residual')} vectors of all $T$ positions into a matrix $X \in \mathbb{R}^{T\times d}$ (after ${T('rmsnorm')}). Three learned matrices project them:</p>
-<div class="mathbox">$$Q = XW_Q,\quad K = XW_K,\quad V = XW_V \qquad (\text{each } T \times d_h,\ d_h = 32)$$
-$$\text{scores} = \frac{QK^{\top}}{\sqrt{d_h}} \;\;(T\times T), \qquad A = \operatorname{softmax}_{\text{row}}\!\big(\text{scores} + M\big), \qquad \text{out} = AV$$</div>
-<p>$M$ is the ${T('causal')}: $0$ on and below the diagonal, $-\infty$ above, so position $t$ can only attend to positions $\le t$. After the
-${T('softmax')} each row of $A$ is a probability distribution: how much position $t$ reads from each earlier position.
-The division by $\sqrt{d_h}$ keeps the dot products from growing with dimension and <i>saturating</i> the softmax, that is, putting almost all of the weight on
-a single key, where the softmax becomes flat and its gradients vanish.</p>
-<p><b>Multi-head.</b> We run 4 ${T('head', 'heads')} in parallel. Each has its own $W_Q$; pairs of heads share $W_K, W_V$
-(${T('gqa')}, explained below). Different heads can track different relationships
-(previous token, matching noun, the <code>=</code> sign…). Their outputs are concatenated and mixed by $W_O$, and the result is <i>added</i> to the residual stream.</p>
+<p>Take the text "<i>Zoe has a pink kite. What color is the kite? The kite is</i>". To predict the next word, the last position needs the word "pink" from far back.</p>
+<p>Attention gives every position three vectors:</p>
+<ul>
+<li>a <b>${T('qkv', 'query')}</b>: what I'm looking for ("a color word attached to <i>kite</i>")</li>
+<li>a <b>key</b>: what I offer to others ("I'm a color word")</li>
+<li>a <b>value</b>: the information I hand over if someone picks me</li>
+</ul>
+<p>Each position compares its query with the key of every earlier position (and its own). Good matches get high weight. It then pulls in a weighted mix of their values.</p>
 </div>
+<p class="lead-in"><b>See it first.</b> These are the real attention weights of the trained model. Rows are the token doing the reading; columns are the token being read.</p>
 <div id="w-heat"></div>
-<div id="w-walk"></div>
+<div class="try"><span class="box-label">Try this</span><ul>
+<li>Keep the chat prompt and step through the heads (L1·H1, L1·H2, …). Look for one where the last token reads strongly from "pink".</li>
+<li>Notice the black upper triangle: no token can read from a later one.</li>
+</ul></div>
 <div class="prose">
+<h2>The recipe, for one head</h2>
+<p>One ${T('head')} does four things. Here they are in words, each with its formula. The code below is the same four steps.</p>
+</div>
+<ol class="recipe">
+<li><b>Make queries, keys and values.</b> Multiply each position's ${T('residual')} vector, after ${T('rmsnorm')}, by three learned matrices.
+  <div class="r-math">$Q = XW_Q \qquad K = XW_K \qquad V = XW_V$</div>
+  <div class="r-note">$X$ holds one row per position (128 numbers each). Each result has one row per position too, but only 32 numbers per row: the head size.</div></li>
+<li><b>Score every pair.</b> Take the ${T('dot')} of each query with each key. A big number means "this key matches what I'm looking for".
+  <div class="r-math">$\text{scores} = \dfrac{QK^{\top}}{\sqrt{32}}$</div>
+  <div class="r-note">A table with one row per query and one column per key. Dividing by $\sqrt{32}$ keeps the numbers from growing with the head size.</div></li>
+<li><b>Hide the future, then turn scores into weights.</b> Set every score for a later position to $-\infty$ (the ${T('causal')}). Then apply ${T('softmax')} to each row.
+  <div class="r-math">$A = \operatorname{softmax}(\text{scores} + \text{mask})$</div>
+  <div class="r-note">Each row of $A$ is now a set of weights that sum to 1: how much this position reads from each earlier one. This is the heatmap above.</div></li>
+<li><b>Mix the values.</b> Each position's output is the weighted average of the value vectors.
+  <div class="r-math">$\text{out} = AV$</div>
+  <div class="r-note">The output is <i>added</i> to the residual stream. Nothing is overwritten.</div></li>
+</ol>
+${src('llm/model.py', 'Attention.forward', { open: true, from: 'S = k_full.shape[2]', to: 'out = self.wo(y)', note: 'Steps 2–4. <code>scores</code>, <code>mask</code>, <code>att</code> (the weights) and the weighted mix <code>att @ v_full</code>.' })}
+<p class="lead-in"><b>Check the arithmetic.</b> Pick a token. Your browser redoes steps 2 and 3 on the model's real query and key vectors, and compares the result with PyTorch.</p>
+<div id="w-walk"></div>
+${aside('Why', 'Why divide by √32?', `<p>Dot products get larger as vectors get longer. Without the division, one key would often get a huge score, and softmax would put almost all of its weight on that single key.</p>
+<p>That state is called <i>saturated</i>: the softmax becomes flat around it, its gradients vanish, and the head stops learning. Dividing by $\\sqrt{d_h}$ (here $\\sqrt{32}$) keeps the scores in a workable range.</p>`)}
+<div class="prose">
+<h2>Several heads at once</h2>
+<p>We run 4 heads in parallel. Different heads can track different relationships: the previous token, a matching noun, the <code>=</code> sign, and so on.</p>
+<p>Their outputs are joined together, mixed by one more matrix ($W_O$), and added to the residual stream.</p>
+<p>One saving: each head has its own queries, but pairs of heads <i>share</i> keys and values. That is ${T('gqa')}, explained below.</p>
 <h2>Where is "position"? Rotary embeddings</h2>
-<p>Apart from the causal mask, which gives only a weak, implicit sense of order, attention treats the earlier tokens as an unordered <i>set</i>: a weighted sum
-does not care where each term came from. ${T('rope')} fixes this by rotating each query and key before the dot product.
-Split the 32 dimensions of a head into 16 pairs. Pair $i$ is treated as a 2-D vector and rotated by angle $m\,\theta_i$, where $m$ is the token's position
-and $\theta_i = 10000^{-2i/d_h}$ ranges from fast spins to very slow ones:</p>
-<div class="mathbox">$$\begin{pmatrix}q'_{2i}\\ q'_{2i+1}\end{pmatrix} = \begin{pmatrix}\cos m\theta_i & -\sin m\theta_i\\ \sin m\theta_i & \cos m\theta_i\end{pmatrix}\begin{pmatrix}q_{2i}\\ q_{2i+1}\end{pmatrix}
-\quad\Rightarrow\quad \langle R_m q,\ R_n k\rangle = \langle q,\ R_{n-m}\,k\rangle$$</div>
-<p>Rotations compose, so the score between positions $m$ and $n$ depends only on their <b>distance</b> $n-m$. Fast pairs encode fine local order,
-slow pairs encode coarse long-range position. Stretching these frequencies (${T('yarn')}) is how models extend from 4K to 128K+ ${T('context')}.</p>
+<p>There is a gap in the recipe. A weighted sum doesn't care what order its terms came in. Apart from the mask, attention sees the earlier tokens as an unordered bag.</p>
+<p>RoPE fixes this. Before the dot product, it <b>rotates</b> each query and key by an angle that depends on the token's position.</p>
+<ul>
+<li>Split the 32 numbers of a head into 16 pairs. Treat each pair as a point on a 2-D plane.</li>
+<li>Rotate every pair. A token at position 5 is rotated 5 times as far as a token at position 1.</li>
+<li>Each pair spins at its own speed. Fast pairs capture fine local order; slow pairs capture coarse, long-range position.</li>
+</ul>
 </div>
 <div id="w-rope"></div>
 <div class="prose">
-<h2>Two modern refinements in our model</h2>
-<h3>Grouped-query attention</h3>
-<p>During generation, every past token's keys and values are stored in the ${T('kv_cache')}. For long contexts that cache, not the weights, dominates memory.
-Grouped-query attention lets several query heads share one key/value head. We use 4 query heads and 2 KV heads, which halves the cache. Llama 3 70B uses 64 query heads and 8 KV heads.
-DeepSeek and Kimi go further with ${T('mla')}, compressing keys and values into a small latent vector.</p>
-<h3>QK-norm</h3>
-<p>We apply ${T('rmsnorm')} to queries and keys before ${T('rope')}, which keeps the dot products in a controlled range (up to the norm's learned gain). Without it, attention ${T('logit', 'logits')} can creep upward during long
-training runs until the softmax saturates and the loss spikes. OLMo 2/3, Gemma 3/4 and Qwen3 all use ${T('qknorm')}.</p>
+<p><b>The payoff.</b> When you take the dot product of two rotated vectors, only the <i>difference</i> of their angles matters. So the score between two tokens depends on how far apart they are, not on where they sit in the text.</p>
 </div>
-${callout('modern', 'In production · 2026', `Attention cost grows with the square of the sequence length, which is the central engineering problem of long context. Current answers, all covered in
-<a href="#/frontier">The frontier</a>: ${T('swa')} interleaved with full layers (Gemma 4, gpt-oss); ${T('hybrid')} with ${T('linear_attn')} such as Gated DeltaNet (a fixed-size memory updated by a gated "delta rule"; Qwen3-Next/3.5, Olmo Hybrid) and its refinement Kimi Delta Attention (Kimi Linear, Kimi K3);
-and learned ${T('sparse_attn')} (DeepSeek V3.2/V4, GLM-5). On GPUs, exact attention usually runs as ${T('flashattn')} or a similar fused kernel. (Our tiny model computes it naively, so we can show you the matrix.)`)}
-${codeRef('llm/model.py: Attention.forward(), apply_rope(), rope_cache()')}
+${formula({
+  title: 'RoPE, precisely',
+  say: 'Rotate pair number i of a token at position m by the angle m × θᵢ. Then the score between positions m and n depends only on the distance n − m.',
+  tex: html`\begin{pmatrix}q'_{2i}\\ q'_{2i+1}\end{pmatrix} = \begin{pmatrix}\cos m\theta_i & -\sin m\theta_i\\ \sin m\theta_i & \cos m\theta_i\end{pmatrix}\begin{pmatrix}q_{2i}\\ q_{2i+1}\end{pmatrix}`,
+  where: [
+    [html`m`, 'the token\'s position in the text (0, 1, 2, …)'],
+    [html`(q_{2i},\, q_{2i+1})`, 'pair number <i>i</i> of the query: two of its 32 numbers'],
+    [html`\theta_i = 10000^{-2i/32}`, 'the spin speed of pair <i>i</i>: 1 for the fastest pair, tiny for the slowest'],
+    [html`\text{the } 2\times 2 \text{ matrix}`, 'the standard "rotate a 2-D point by this angle" matrix'],
+  ],
+  note: html`Because rotations compose, $\langle R_m q,\ R_n k\rangle = \langle q,\ R_{n-m}\,k\rangle$: only the distance $n-m$ survives.`,
+  code: ['llm/model.py', 'apply_rope'],
+})}
+<div class="prose">
+<h2>Two refinements our model uses</h2>
+<h3>Grouped-query attention: share keys and values</h3>
+<p>While generating text, the model stores every past token's keys and values in the ${T('kv_cache')}. For long texts that cache, not the weights, dominates memory.</p>
+<p>Grouped-query attention lets several query heads share one key/value head. We use 4 query heads and 2 key/value heads, which halves the cache.</p>
+<h3>QK-norm: keep the scores in range</h3>
+<p>We apply RMSNorm to queries and keys before RoPE. That keeps the dot products in a controlled range (up to the norm's learned gain).</p>
+<p>Without it, attention scores can creep upward during a long training run until the softmax saturates and the loss spikes. This is called ${T('qknorm')}.</p>
+</div>
+${src('llm/model.py', 'Attention.forward', { note: 'The whole method: projections, QK-norm, RoPE, the KV cache, grouped heads, then the four steps above.' })}
+${aside('In production · 2026', 'How large models handle attention', `<p><b>Sharing keys and values.</b> Llama 3 70B uses 64 query heads and 8 KV heads. DeepSeek and Kimi go further with ${T('mla')}, compressing keys and values into a small latent vector. OLMo 2/3, Gemma 3/4 and Qwen3 all use QK-norm.</p>
+<p><b>Longer contexts.</b> Stretching RoPE's frequencies, as ${T('yarn')} does, is how models extend from 4K to 128K+ ${T('context')}.</p>
+<p><b>The cost problem.</b> Attention cost grows with the square of the sequence length, which is the central engineering problem of long context. Current answers, all covered in <a href="#/frontier">The frontier</a>:</p>
+<ul>
+<li>${T('swa')} interleaved with full layers (Gemma 4, gpt-oss)</li>
+<li>${T('hybrid')} with ${T('linear_attn')} such as Gated DeltaNet (a fixed-size memory updated by a gated "delta rule"; Qwen3-Next/3.5, Olmo Hybrid) and its refinement Kimi Delta Attention (Kimi Linear, Kimi K3)</li>
+<li>learned ${T('sparse_attn')} (DeepSeek V3.2/V4, GLM-5)</li>
+</ul>
+<p>On GPUs, exact attention usually runs as ${T('flashattn')} or a similar fused kernel. Our tiny model computes it naively, so we can show you the matrix.</p>`)}
+${recap([
+  'Attention is how tokens exchange information. Everything else works on one position at a time.',
+  'Query · key gives a score; softmax turns each row of scores into weights; the output is a weighted mix of values.',
+  'The causal mask stops any token from reading the future.',
+  'RoPE rotates queries and keys by position, so scores depend on the distance between tokens.',
+], `attention gathers information. The <a href="#/mlp">MLP</a> then processes what was gathered, one position at a time.`)}
 ${deeper([
   ['3Blue1Brown: Attention in transformers, visually explained', 'https://www.3blue1brown.com/lessons/attention', 'the best visual intuition for Q, K and V'],
   ["Let's build GPT: from scratch, in code, spelled out", 'https://www.youtube.com/watch?v=kCc8FmEb1nY', 'Karpathy. You write self-attention by hand'],

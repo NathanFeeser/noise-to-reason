@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, ckptTimeline, probBars, vis, esc, tokenChips } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, ckptTimeline, probBars, vis, esc, tokenChips, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { post, hasModel, latest, checkpoints, state } from '../api.js';
 import { stack3d, HEAD_COLORS, BEAM_COLORS } from '../viz/stack3d.js';
 
@@ -11,50 +11,87 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 5 · Part I</div>
 <h1>Trace a forward pass, in 3D</h1>
-<p class="lede">Now that you've seen the parts, follow one call all the way through: text goes in at the bottom, a probability for every possible next token comes out the top.
-Every number in this scene was computed by the model a moment ago.</p>
+<p class="lede">You've seen the parts. Now follow one call all the way through: text goes in at the bottom, and a probability for every possible next token comes out the top.</p>
+${roadmap('forward')}
+${tldr([
+  `A ${T('forward')} is one run of the model: tokens in, a prediction out.`,
+  `Each token's vector travels upward through ${c.n_layer} ${T('block', 'blocks')}. Every block <b>adds</b> to it and never overwrites it.`,
+  'The whole thing is about a dozen lines of code, shown below.',
+  'Every number in the 3-D scene was computed by the model a moment ago.',
+])}
 <div id="w-3d"></div>
 <div class="prose">
-<h2>Reading the picture</h2>
-<ul>
-<li><b>Columns</b> are token positions. <b>Rows</b> go up through depth: the ${T('embedding')}, then two rows per ${T('block')} (after attention, after MLP).</li>
-<li>Each <b>plate</b> is one ${T('residual')} vector: 128 numbers drawn as a 16×8 grid. Orange is positive, blue is negative, and taller means larger in magnitude
-<i>compared with the other numbers in the same row</i>. The stream grows enormously with depth (in the final model its size $\lVert x\rVert$ grows more than a thousandfold from the embedding to the top),
-so each row is scaled separately and its average size is printed in the row label. Read heights within a row; read the labels to compare rows.</li>
-<li><b>Arcs</b> are ${T('attention')}: an arc from column $j$ (below) to column $i$ (above) means position $i$ read from position $j$. Brightness is the attention weight, and each head has its own color (legend below the scene).</li>
-<li><b>Beams</b> on the left of each plate show how much the attention sub-layer (cyan) or the ${T('mlp')} (violet) wrote into the stream at that step, $\lVert\Delta x\rVert$.
-All beams share one logarithmic scale, so a thicker beam really is a bigger write, anywhere in the stack (the later MLPs write the most).</li>
-<li><b>Yellow labels</b> are the ${T('logit_lens')}: the token each layer would predict if we stopped there. They're shown for the last position and for any column you click. Watch the guess sharpen as depth increases.
-The <b>boxed labels on top</b> are the model's actual predictions.</li>
-</ul>
-<h2>The same thing, as a list of operations</h2>
-<ol class="flow-steps">
-<li><b>Tokenize:</b> text → $T$ integer IDs (with a leading <code>&lt;|bos|&gt;</code>). Shape: $[T]$.</li>
-<li><b>Embed:</b> look up each ID's row in $E$. Shape: $[T, ${c.d_model}]$. This is the bottom row of plates.</li>
-<li><b>For each of ${c.n_layer} blocks:</b>
-  <ol type="a">
-  <li>${T('rmsnorm')} the stream, then project to queries $[${c.n_head}\text{ heads}, T, 32]$ and keys/values $[${c.n_kv_head}\text{ heads}, T, 32]$ (${T('gqa')}); apply ${T('qknorm')} and ${T('rope')}.</li>
-  <li>Scores $QK^\top/\sqrt{32}$ → causal mask → softmax → weighted sum of $V$ → concat heads → $W_O$. <b>Add</b> to the stream.</li>
-  <li>RMSNorm again → ${T('swiglu')} MLP ($128 \to ${c.d_ff} \to 128$). <b>Add</b> to the stream.</li>
-  </ol></li>
-<li><b>Final norm + unembed:</b> $h_t E^\top$ gives ${c.vocab_size} ${T('logit', 'logits')} per position. Shape: $[T, ${c.vocab_size}]$.</li>
-<li><b>Predict:</b> ${T('softmax')} over the <i>last</i> position's logits gives the next-token distribution. Sample one token, append it, and repeat (next chapter).</li>
-</ol>
-<p>Notice that every position gets a prediction, not only the last. At ${T('inference')} time we use only the last one. In training, all $T$ predictions are scored at once, so
-one ${T('forward')} on a 128-token sequence produces 128 training examples, all computed in parallel in one pass. A ${T('rnn', 'recurrent neural network (RNN)')}
-also makes a prediction at every position, but it must step through the positions one after another. That parallelism is a large part of why transformers replaced RNNs.</p>
+<h2>How to read the scene</h2>
+<table class="t">
+<tr><th>you see</th><th>it means</th></tr>
+<tr><td><b>Columns</b></td><td>Token positions, left to right.</td></tr>
+<tr><td><b>Rows</b></td><td>Depth, bottom to top: the ${T('embedding')}, then two rows per block (after attention, after the MLP).</td></tr>
+<tr><td><b>Plates</b></td><td>One ${T('residual')} vector: 128 numbers drawn as a 16×8 grid. Orange is positive, blue is negative, taller means larger.</td></tr>
+<tr><td><b>Arcs</b></td><td>${T('attention')}. An arc from column $j$ (below) to column $i$ (above) means position $i$ read from position $j$. Brighter means more weight. Each head has its own color (legend below the scene).</td></tr>
+<tr><td><b>Beams</b></td><td>How much was written into the stream at that step: cyan for the attention sub-layer, violet for the ${T('mlp')}.</td></tr>
+<tr><td><b>Yellow labels</b></td><td>The ${T('logit_lens')}: the token each layer would predict if we stopped there. Shown for the last position and any column you click.</td></tr>
+<tr><td><b>Boxed labels on top</b></td><td>The model's actual predictions.</td></tr>
+</table>
 </div>
-<pre><code># llm/model.py, GPT.forward (trimmed)
-x = self.embed(idx)                              # [B, T, d]
-for blk in self.blocks:
-    x = x + blk.attn(blk.attn_norm(x), cos, sin) # attention writes into the stream
-    x = x + blk.mlp(blk.mlp_norm(x))             # MLP writes into the stream
-logits = self.norm(x) @ self.embed.weight.T      # tied unembedding: [B, T, vocab]</code></pre>
-${callout('', 'Why “residual”?', `Each sub-layer computes a <i>change</i> $\\Delta x$ and adds it: $x \\leftarrow x + f(x)$. Nothing is overwritten, so information from the embedding can
-travel untouched to the top, and gradients flow straight down the same path during training. Deep networks without these skip connections (He et al., 2015) were notoriously hard to train.`)}
-${callout('modern', 'In production · 2026', `A frontier forward pass has the same shape with bigger numbers: ~36–120 blocks, $d \\approx 3{,}000$–$16{,}000$ (${T('moe')} models are often comparatively narrow), vocabularies of ~130k–260k, and MoE MLPs.
-DeepSeek-V4 also widens the single residual stream into 4 parallel streams mixed by learned constrained matrices ("manifold-constrained hyper-connections").`)}
-${codeRef('llm/model.py: GPT.forward(trace=True), GPT.logit_lens() · llm/server.py: /api/trace')}
+<div class="try"><span class="box-label">Try this</span><ul>
+<li>Press ▶ and watch the pass flow upward.</li>
+<li>Read the yellow labels from bottom to top. The guess sharpens as depth increases.</li>
+<li>Switch to an early checkpoint and compare.</li>
+</ul></div>
+${aside('Detail', 'How heights and beam widths are scaled', `<p><b>Plate heights are relative to their own row.</b> The stream grows enormously with depth: in the final model its size $\\lVert x\\rVert$ grows more than a thousandfold from the embedding to the top. So each row is scaled separately and its average size is printed in the row label. Read heights within a row; read the labels to compare rows.</p>
+<p><b>Beams share one scale.</b> A beam shows the size of the write, $\\lVert\\Delta x\\rVert$. All beams use one logarithmic scale, so a thicker beam really is a bigger write anywhere in the stack. The later MLPs write the most.</p>`)}
+<div class="prose">
+<h2>The same thing, as a list of steps</h2>
+<ol class="flow-steps">
+<li><b>Tokenize.</b> Text becomes $T$ integer IDs, with a leading <code>&lt;|bos|&gt;</code>.</li>
+<li><b>Embed.</b> Look up each ID's row in the embedding table. Now there are $T$ vectors of ${c.d_model} numbers. This is the bottom row of plates.</li>
+<li><b>Run ${c.n_layer} blocks.</b> Each block does two things:
+  <ol type="a">
+  <li><b>Attention.</b> Normalize the stream with ${T('rmsnorm')}, let each position read from earlier ones, and <b>add</b> the result to the stream.</li>
+  <li><b>MLP.</b> Normalize again, run the ${T('swiglu')} MLP ($${c.d_model} \to ${c.d_ff} \to ${c.d_model}$) on each position, and <b>add</b> the result to the stream.</li>
+  </ol></li>
+<li><b>Unembed.</b> Normalize one last time, then score the final vector against every row of the embedding table. That gives ${c.vocab_size} ${T('logit', 'logits')} per position.</li>
+<li><b>Predict.</b> ${T('softmax')} over the <i>last</i> position's logits gives the next-token probabilities. Sample one token, append it, repeat (<a href="#/sampling">next chapter</a>).</li>
+</ol>
+<p>Here is that list as the real code. First the whole model, then one block.</p>
+</div>
+${src('llm/model.py', 'GPT.forward', { open: true, from: 'x = self.embed(idx)', to: 'logits = self.unembed(h)', note: 'Steps 2–4. Ignore the <code>trace</code> and <code>rec</code> lines: they only record numbers for the pictures on this site.' })}
+${src('llm/model.py', 'Block.forward', { open: true, note: 'Step 3. The two <code>x = x + …</code> lines are the whole idea: each sub-layer adds to the stream.' })}
+${aside('Detail', 'Tensor shapes at each step', `<table class="t">
+<tr><th>after</th><th>shape</th></tr>
+<tr><td>tokenize</td><td class="mono">[T]</td></tr>
+<tr><td>embed, and after every block</td><td class="mono">[T, ${c.d_model}]</td></tr>
+<tr><td>queries inside attention</td><td class="mono">[${c.n_head} heads, T, 32]</td></tr>
+<tr><td>keys and values, shared between heads by ${T('gqa')}</td><td class="mono">[${c.n_kv_head} heads, T, 32]</td></tr>
+<tr><td>attention weights</td><td class="mono">[${c.n_head} heads, T, T]</td></tr>
+<tr><td>logits</td><td class="mono">[T, ${c.vocab_size}]</td></tr>
+</table>
+<p>Inside attention the order is: project to queries, keys and values; apply ${T('qknorm')} and ${T('rope')}; then scores $QK^\\top/\\sqrt{32}$ → causal mask → softmax → weighted sum of $V$ → join the heads → $W_O$.</p>`)}
+<div class="prose">
+<h2>Why "residual"?</h2>
+<p>Each sub-layer computes a <i>change</i> and adds it to the stream. Nothing is overwritten. Two things follow:</p>
+<ul>
+<li>Information from the embedding can travel untouched all the way to the top.</li>
+<li>During training, gradients flow straight back down the same path.</li>
+</ul>
+<p>Deep networks without these skip connections (He et al., 2015) were notoriously hard to train.</p>
+<h2>Every position predicts, not only the last</h2>
+<p>Look at the top row of the scene: every column has a prediction for <i>its</i> next token.</p>
+<ul>
+<li>At ${T('inference')} time we only use the last one.</li>
+<li>In training, all $T$ predictions are scored at once. One forward pass on a 128-token sequence gives 128 training examples, computed in parallel.</li>
+</ul>
+<p>A ${T('rnn', 'recurrent neural network (RNN)')} also predicts at every position, but it must step through the positions one after another. That parallelism is a large part of why transformers replaced RNNs.</p>
+</div>
+${aside('In production · 2026', 'The same pass, at frontier scale', `<p>A frontier forward pass has the same shape with bigger numbers: ~36–120 blocks, a width of roughly 3,000–16,000 (${T('moe')} models are often comparatively narrow), vocabularies of ~130k–260k, and MoE MLPs.</p>
+<p>DeepSeek-V4 also widens the single residual stream into 4 parallel streams mixed by learned constrained matrices ("manifold-constrained hyper-connections").</p>`)}
+${recap([
+  'A forward pass is: embed → (attention, then MLP) × 4 → unembed.',
+  'The residual stream is a running sum. Each sub-layer adds a change; none overwrites.',
+  'The logit lens shows the prediction forming layer by layer.',
+  'Every position produces a prediction, which is what makes training efficient.',
+], `the model's output is a score for each of 516 tokens. <a href="#/sampling">Logits, softmax & sampling</a> shows how one token gets picked.`)}
+${src('llm/model.py', 'GPT.logit_lens', { note: 'The logit lens is one line: apply the final norm and unembedding to an intermediate vector.' })}
 ${deeper([
   ['A Mathematical Framework for Transformer Circuits', 'https://transformer-circuits.pub/2021/framework/index.html', 'where the "residual stream" view comes from'],
   ['interpreting GPT: the logit lens', 'https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens', 'nostalgebraist 2020'],

@@ -270,3 +270,175 @@ const disposers = [];
 /** Register cleanup (e.g. stop a 3D render loop) for when the reader leaves the chapter. */
 export const onDispose = (fn) => disposers.push(fn);
 export function disposeAll() { while (disposers.length) { try { disposers.pop()(); } catch (e) { console.error(e); } } }
+
+// ------------------------------------------------------------------ chapter skeleton
+// Every chapter has the same shape, so a reader always knows where they are:
+//   roadmap (where this piece sits)  →  tldr (what you'll learn)  →  sections  →  recap (what to remember)
+// Optional depth goes in aside() so the main thread stays short.
+
+/** "In this chapter": three or four plain-language bullets, shown before any detail. */
+export function tldr(items, title = 'In this chapter') {
+  return `<div class="tldr"><span class="box-label">${title}</span><ul>${items.map(i => `<li>${i}</li>`).join('')}</ul></div>`;
+}
+/** "Key ideas" at the end, plus one sentence that hands over to the next chapter. */
+export function recap(items, next = '') {
+  return `<div class="recap"><span class="box-label">Key ideas to keep</span><ol>${items.map(i => `<li>${i}</li>`).join('')}</ol>${next ? `<p class="recap-next"><b>Next:</b> ${next}</p>` : ''}</div>`;
+}
+/** A fold-away box for optional depth: production details, variants, derivations. Closed by default. */
+export function aside(label, title, body, open = false) {
+  return `<details class="aside"${open ? ' open' : ''}><summary><span class="box-label">${label}</span><span class="aside-title">${title}</span></summary><div class="aside-body">${body}</div></details>`;
+}
+
+const ROADS = {
+  machine: {
+    label: 'Inside the model',
+    steps: [['tokens', 'text → tokens'], ['embeddings', 'tokens → vectors'], ['attention', 'attention', 'block'], ['mlp', 'MLP', 'block'], ['sampling', 'scores → next token']],
+    whole: 'forward', blockNote: 'one block, repeated ×4',
+  },
+  learning: {
+    label: 'How it learns',
+    steps: [['loss', 'loss & gradients'], ['trainstep', 'one training step'], ['pretrain', 'pretraining'], ['sft', 'fine-tuning (chat)'], ['preferences', 'preferences'], ['rl', 'RL (rewards)']],
+  },
+};
+/** A "you are here" strip. `active` is a chapter id; 'forward' lights up the whole machine. */
+export function roadmap(active) {
+  const key = ROADS.machine.steps.some(s => s[0] === active) || active === 'forward' ? 'machine' : 'learning';
+  const road = ROADS[key];
+  let out = `<nav class="roadmap" aria-label="${road.label}"><span class="road-label">${road.label}</span><div class="road-steps">`;
+  let inBlock = false;
+  road.steps.forEach(([id, name, grp], i) => {
+    if (grp === 'block' && !inBlock) { out += `<span class="road-block" title="${road.blockNote}">`; inBlock = true; }
+    if (grp !== 'block' && inBlock) { out += `<i class="road-x">×4</i></span>`; inBlock = false; }
+    if (i) out += `<i class="road-arrow">→</i>`;
+    const on = id === active || active === road.whole;
+    out += `<a href="#/${id}" class="${on ? 'on' : ''}"${id === active ? ' aria-current="step"' : ''}>${name}</a>`;
+  });
+  return out + `</div></nav>`;
+}
+
+// ------------------------------------------------------------------ formulas
+/**
+ * A formula the reader can actually use. Order matters: the plain-language reading comes first,
+ * then the symbols, then a key for every symbol, then the line of code that computes it.
+ *   say:   one sentence, no symbols
+ *   tex:   KaTeX source (write it with html`...` so backslashes survive)
+ *   where: [[symbol tex, meaning], ...]
+ *   code:  [path, symbol, {from, to}]  → the real lines from the repository
+ */
+export function formula({ title = '', say, tex, where = [], code = null, note = '' }) {
+  return `<div class="formula">${title ? `<div class="f-title">${title}</div>` : ''}
+    <div class="f-say"><span class="box-label">In words</span>${say}</div>
+    <div class="f-tex">$$${tex}$$</div>
+    ${where.length ? `<div class="f-where"><span class="box-label">Reading the symbols</span><dl>${where.map(([s, m]) => `<div><dt>$${s}$</dt><dd>${m}</dd></div>`).join('')}</dl></div>` : ''}
+    ${note ? `<div class="f-note">${note}</div>` : ''}
+    ${code ? `<div class="f-code"><span class="box-label">The same thing in code</span>${src(code[0], code[1], { ...(code[2] || {}), bare: true })}</div>` : ''}
+  </div>`;
+}
+
+// ------------------------------------------------------------------ source code, shown in place
+let sourcePromise = null;
+export function loadSource() {
+  if (!sourcePromise) sourcePromise = fetch('/api/source').then(r => { if (!r.ok) throw new Error(r.statusText); return r.json(); }).catch(e => { sourcePromise = null; throw e; });
+  return sourcePromise;
+}
+
+const PY_KW = new Set(('def class return if elif else for while in not and or is import from as with try except finally raise yield lambda pass break continue assert del global nonlocal async await').split(' '));
+const PY_CONST = new Set(['None', 'True', 'False', 'self']);
+const pyCache = new Map();
+/** Highlight Python and return one HTML string per line (spans never cross a line break). */
+export function pyLines(text) {
+  if (pyCache.has(text)) return pyCache.get(text);
+  const re = /("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#[^\n]*)|(@[A-Za-z_][\w.]*)|\b(\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)\b|\b([A-Za-z_]\w*)\b/g;
+  const wrap = (cls, s) => s.split('\n').map(part => part ? `<span class="${cls}">${esc(part)}</span>` : '').join('\n');
+  let out = '', last = 0, prev = '', m;
+  while ((m = re.exec(text))) {
+    out += esc(text.slice(last, m.index)); last = re.lastIndex;
+    if (m[1]) out += wrap('py-s', m[1]);
+    else if (m[2]) out += wrap('py-c', m[2]);
+    else if (m[3]) out += wrap('py-d', m[3]);
+    else if (m[4]) out += wrap('py-n', m[4]);
+    else {
+      const w = m[5];
+      out += prev === 'def' || prev === 'class' ? wrap('py-f', w) : PY_KW.has(w) ? wrap('py-k', w) : PY_CONST.has(w) ? wrap('py-b', w) : esc(w);
+      prev = w; continue;
+    }
+    prev = '';
+  }
+  out += esc(text.slice(last));
+  const lines = out.split('\n');
+  pyCache.set(text, lines);
+  return lines;
+}
+
+/** Numbered, highlighted lines [a, b] of a file (1-based, inclusive); lines in `mark` are emphasised. */
+export function codeBlock(file, a, b, mark = null) {
+  const lines = pyLines(file.text);
+  const raw = file.text.split('\n').slice(a - 1, b);
+  const indent = Math.min(...raw.filter(l => l.trim()).map(l => l.match(/^ */)[0].length));
+  let out = '';
+  for (let n = a; n <= b; n++) {
+    // drop the shared indentation so a method body does not start half-way across the box
+    let l = lines[n - 1] ?? '';
+    if (indent && raw[n - a].trim()) l = l.replace(new RegExp(`^ {${indent}}`), '');
+    out += `<span class="ln${mark && n >= mark[0] && n <= mark[1] ? ' hit' : ''}" data-l="${n}"><i>${n}</i>${l || ' '}</span>`;
+  }
+  return `<pre class="code nomath"><code>${out}</code></pre>`;
+}
+
+/**
+ * Show real code from the repository in the page.
+ *   src('llm/model.py', 'Attention.forward')                         → the whole method, folded
+ *   src('llm/model.py', 'Attention.forward', { from: 'scores =', to: 'softmax', open: true })
+ * `from` / `to` are text that appears on the first / last line wanted, so the excerpt follows the code if it moves.
+ */
+export function src(path, symbol = '', { from = '', to = '', open = false, note = '', bare = false } = {}) {
+  const a = (v) => esc(v);
+  return `<div class="src-slot" data-path="${a(path)}" data-symbol="${a(symbol)}" data-from="${a(from)}" data-to="${a(to)}" data-note="${a(note)}"${open ? ' data-open="1"' : ''}${bare ? ' data-bare="1"' : ''}><span class="src-wait">${a(path)}${symbol ? ` · ${a(symbol)}` : ''}</span></div>`;
+}
+
+export function resolveSource(index, path, symbol, from, to) {
+  const file = index.files[path];
+  if (!file) throw new Error(`no such file: ${path}`);
+  const total = file.text.split('\n').length;
+  let [a, b] = symbol ? (file.symbols[symbol] || []) : [1, total];
+  if (!a) throw new Error(`no ${symbol} in ${path}`);
+  const text = file.text.split('\n');
+  if (from) {
+    const i = text.findIndex((l, k) => k + 1 >= a && k + 1 <= b && l.includes(from));
+    if (i < 0) throw new Error(`"${from}" not found in ${symbol || path}`);
+    a = i + 1;
+  }
+  if (to) {
+    const i = text.findIndex((l, k) => k + 1 >= a && k + 1 <= b && l.includes(to));
+    if (i < 0) throw new Error(`"${to}" not found in ${symbol || path}`);
+    b = i + 1;
+  }
+  return { file, a, b };
+}
+
+/** Replace every src() placeholder under `root` with the code it names. */
+export async function hydrateSource(root) {
+  const slots = $$('.src-slot', root);
+  if (!slots.length) return;
+  let index;
+  try { index = await loadSource(); }
+  catch (e) { slots.forEach(s => { s.innerHTML = `<span class="src-wait">Could not load ${esc(s.dataset.path)} (${esc(e.message)})</span>`; }); return; }
+  for (const s of slots) {
+    const { path, symbol, from, to, note } = s.dataset;
+    try {
+      const { file, a, b } = resolveSource(index, path, symbol, from, to);
+      const gh = `${index.repo}/blob/${index.branch}/${path}#L${a}-L${b}`;
+      const here = `#/code/${path.replace(/^llm\//, '')}:${a}-${b}`;
+      const whole = !from && !to;
+      const name = symbol ? `<b>${esc(symbol)}</b>${whole ? '' : ' <span class="src-part">(excerpt)</span>'}` : '';
+      const head = `<span class="src-file">${esc(path)}</span>${name}<span class="src-lines">lines ${a}–${b}</span>`;
+      const foot = `<div class="src-foot"><a href="${here}">Open in the full file</a><a href="${gh}" target="_blank" rel="noopener">View on GitHub ↗</a></div>`;
+      const body = codeBlock(file, a, b);
+      if (s.dataset.bare) s.outerHTML = `<div class="src bare"><div class="src-head">${head}</div>${body}${foot}</div>`;
+      else s.outerHTML = `<details class="src"${s.dataset.open ? ' open' : ''}><summary><span class="box-label">Code</span>${head}${note ? `<span class="src-note">${note}</span>` : ''}</summary>${body}${foot}</details>`;
+    } catch (e) {
+      console.warn('source reference', path, symbol, e.message);
+      s.innerHTML = `<span class="src-wait err">${esc(e.message)}</span>`;
+    }
+  }
+}

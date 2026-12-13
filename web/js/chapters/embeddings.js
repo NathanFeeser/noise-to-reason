@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, ckptTimeline, esc, vis } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, ckptTimeline, esc, vis, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { get, hasModel, checkpoints } from '../api.js';
 import { embed3d, KIND_COLORS } from '../viz/embed3d.js';
 
@@ -8,47 +8,87 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 2 · Part I</div>
 <h1>Tokens → vectors</h1>
-<p class="lede">Token 412 means nothing on its own. The model's first move is to swap each ID for a learned list of 128 numbers,
-and training arranges those lists so that similar tokens end up near each other.</p>
+<p class="lede">Token 412 means nothing on its own. The model's first move is to swap each ID for a learned list of 128 numbers.</p>
+${roadmap('embeddings')}
+${tldr([
+  `Each token ID is replaced by a vector of 128 numbers, its ${T('embedding')}. It is a simple table lookup.`,
+  'The numbers start random. Training moves them so that tokens used in similar ways end up close together.',
+  `That vector is the start of the ${T('residual')}, the running "scratchpad" every later layer reads and writes.`,
+  'The same table is reused at the very end to turn the final vector back into a score for every token.',
+])}
 <div class="prose">
 <h2>The embedding table</h2>
-<p>An ${T('embedding')} table is a matrix $E$ with one row per vocabulary token and ${T('d_model')} columns. For us that is $516 \times 128 = 66{,}048$
-${T('param', 'parameters')}. Embedding token $i$ simply reads row $i$:</p>
-<div class="mathbox">$$x_t = E[\,\text{id}_t\,] \in \mathbb{R}^{d}, \qquad d = 128$$</div>
-<p>Mathematically this is a one-hot vector (all zeros except a 1 at position $\text{id}_t$) times $E$, but nobody computes it that way: it's an array lookup. The rows start as small random numbers,
-and ${T('gd')} adjusts them like any other weight. Nobody tells the model what "cow" means. Its row drifts wherever it helps predict the next token.</p>
-<h2>Geometry is meaning</h2>
-<p>Two vectors are "similar" when they point the same way, measured by cosine similarity (a normalized ${T('dot')}):</p>
-<div class="mathbox">$$\cos(a,b) = \frac{a\cdot b}{\lVert a\rVert\,\lVert b\rVert} = \frac{\sum_i a_i b_i}{\sqrt{\sum_i a_i^2}\sqrt{\sum_i b_i^2}}$$</div>
-<p>Below, every token's 128-D vector is squashed to 3-D with ${T('pca')}. The three axes are the three directions along which the <i>final pretraining checkpoint's</i>
-embeddings vary most, and every other checkpoint is projected onto those same fixed axes, so motion you see is the table changing, not the camera.
-The origin is the average embedding, and the faint box is the extent of the final checkpoint's cloud. Scrub through ${T('pretraining')} with the timeline.
-At step 0 the rows are small random numbers: a tight ball with no structure (each vector is about 7× shorter than at the end; tick "auto-zoom" to enlarge it).
-Within a few hundred ${T('step', 'steps')} the digits, colors, names and animals pull into their own neighborhoods,
-because tokens that appear in the same contexts get the same gradient pushes.</p>
+<p>Picture a spreadsheet with one row per token and 128 columns. That is the embedding table. Ours has 516 rows × 128 columns = 66,048 ${T('param', 'parameters')}.</p>
+<p>To embed a token, read its row. Nothing more.</p>
 </div>
+${formula({
+  say: 'The vector for a token is the row of the table at that token\'s ID.',
+  tex: html`x_t = E[\,\text{id}_t\,]`,
+  where: [
+    [html`E`, 'the embedding table: 516 rows (one per token), 128 columns'],
+    [html`\text{id}_t`, 'the integer ID of the token at position <i>t</i> in the text'],
+    [html`x_t`, `the 128 numbers that now stand for that token. 128 is our ${T('d_model')}`],
+  ],
+  code: ['llm/model.py', 'GPT.forward', { from: 'x = self.embed(idx)', to: 'x = self.embed(idx)' }],
+})}
+<div class="prose">
+<p>The rows start as small random numbers. ${T('gd')} then adjusts them like any other weight. Nobody tells the model what "cow" means: its row simply drifts to wherever it helps predict the next token.</p>
+<h2>Geometry is meaning</h2>
+<p>After training, tokens used in similar contexts have vectors that point in similar directions. We measure "points the same way" with <b>cosine similarity</b>: 1 means the same direction, 0 means unrelated, −1 means opposite.</p>
+</div>
+${formula({
+  say: 'Multiply the two vectors entry by entry and add up. Then divide by both lengths, so only direction counts, not size.',
+  tex: html`\cos(a,b) = \frac{a\cdot b}{\lVert a\rVert\,\lVert b\rVert}`,
+  where: [
+    [html`a \cdot b`, `the ${T('dot')}: $a_1b_1 + a_2b_2 + \\dots + a_{128}b_{128}$`],
+    [html`\lVert a\rVert`, 'the length of $a$: the square root of the sum of its squared entries'],
+  ],
+})}
+<p class="lead-in"><b>Watch meaning appear.</b> Each dot is one token. Scrub the timeline through ${T('pretraining')}, from random noise at step 0 to the final model.</p>
 <div id="w-embed"></div>
-${callout('', 'Only 3 of 128 dimensions', `PCA keeps the 3 directions of greatest variance and throws the rest away. Here those 3 axes capture only about 16% of the variance
-(the percentages are printed on the axes), so distances in the picture are only a hint, and two points that look close may not be.
-The neighbor list on the right uses all 128 dimensions, and is the trustworthy view: try <code>cow</code>, <code>red</code>, <code>7</code> or <code>Mia</code>. Real models also use ${T('superposition')}: they pack many more "features" than they have dimensions into nearly-orthogonal directions.`)}
-${callout('', 'The tokens that never appear', `Our vocabulary has 516 tokens, but about 130 of the plotted ones <b>never occur</b> in the training text: capital letters the stories never use,
-symbols like <code>#</code> or <code>~</code>, three of the special tokens, and BPE pieces that are always swallowed by a longer merge (e.g. <code>·sai</code> inside <code>·said</code>).
-These rows never get the "be more likely here" signal. With ${T('tied')} embeddings they only ever get "be less likely here" from every ${T('softmax')}, the same push for all of them,
-and the optimizer's normalized steps move them in near-lockstep. They end up collapsed onto one spot, with cosine similarity ≈ 1 to each other.
-They are hidden by default. Tick the box to see them in grey: at step 0 they sit inside the cloud, and by the end they have drifted together to one labeled spot well outside the box (the view zooms out to show it). Real LLMs have the same problem: so-called under-trained or "glitch" tokens such as <code>SolidGoldMagikarp</code>,
-which made early GPT models behave bizarrely.`)}
+<div class="try"><span class="box-label">Try this</span><ul>
+<li>Start at step 0: a tight ball with no structure. (Each vector is about 7× shorter than at the end; tick "auto-zoom" to enlarge it.)</li>
+<li>Step forward a few hundred ${T('step', 'steps')}. Digits, colors, names and animals pull into their own neighborhoods.</li>
+<li>Click <code>cow</code>, <code>red</code>, <code>7</code> or <code>Mia</code> and read the neighbor list.</li>
+</ul></div>
+<div class="prose">
+<p><b>Why do neighborhoods form?</b> Tokens that appear in the same contexts receive the same gradient pushes, so they move together.</p>
+<p><b>How to read the picture honestly.</b> The plot squashes 128 dimensions down to 3 using ${T('pca')}. The three axes are the directions along which the <i>final pretraining checkpoint's</i> embeddings vary most. Every other checkpoint is drawn on those same fixed axes, so any motion you see is the table changing, not the camera. The origin is the average embedding, and the faint box marks the extent of the final cloud.</p>
+</div>
+${aside('Caveat', 'The 3-D picture shows only 3 of 128 dimensions', `<p>PCA keeps the 3 directions of greatest variance and throws the rest away. Here those 3 axes capture only about 16% of the variance (the percentages are printed on the axes). So distances in the picture are only a hint: two points that look close may not be.</p>
+<p>The neighbor list on the right uses all 128 dimensions. It is the trustworthy view.</p>
+<p>Real models also use ${T('superposition')}: they pack many more "features" than they have dimensions into nearly-orthogonal directions.</p>`)}
+${aside('Curiosity', 'The tokens that never appear', `<p>Our vocabulary has 516 tokens, but about 130 of the plotted ones <b>never occur</b> in the training text: capital letters the stories never use, symbols like <code>#</code> or <code>~</code>, three of the special tokens, and BPE pieces that are always swallowed by a longer merge (e.g. <code>·sai</code> inside <code>·said</code>).</p>
+<p>These rows never get the "be more likely here" signal. With ${T('tied')} embeddings they only ever get "be less likely here" from every ${T('softmax')}, the same push for all of them, and the optimizer's normalized steps move them in near-lockstep. They end up collapsed onto one spot, with cosine similarity ≈ 1 to each other.</p>
+<p>They are hidden by default. Tick the box to see them in grey: at step 0 they sit inside the cloud, and by the end they have drifted together to one labeled spot well outside the box (the view zooms out to show it).</p>
+<p>Real LLMs have the same problem: so-called under-trained or "glitch" tokens such as <code>SolidGoldMagikarp</code>, which made early GPT models behave bizarrely.</p>`)}
 <div class="prose">
 <h2>Where does position come in?</h2>
-<p>GPT-2 added a second learned table of <i>position</i> vectors to each token embedding. Modern models don't. Our model, like Llama, Qwen, Gemma and DeepSeek,
-injects position inside attention with ${T('rope')}, which you'll see in the next chapter. So the vector $x_t$ that starts up the network
-carries only <i>what</i> the token is, not <i>where</i> it is.</p>
-<h2>The residual stream starts here</h2>
-<p>That vector $x_t$ is the first value of the ${T('residual')}: the 128-number "scratchpad" for position $t$ that every layer reads from and adds to.
-At the very end, the same table $E$ is reused (${T('tied')}) to turn the final vector back into scores over the vocabulary:</p>
-<div class="mathbox">$$\text{logits}_t = h_t\, E^{\top} \quad\Rightarrow\quad \text{score of token } j = h_t \cdot E[j]$$</div>
+<p>Not here. The vector $x_t$ says <i>what</i> the token is, not <i>where</i> it is.</p>
+<p>GPT-2 added a second learned table of position vectors at this point. Modern models don't. Ours, like Llama, Qwen, Gemma and DeepSeek, injects position inside attention with ${T('rope')}. You'll see that in the next chapter.</p>
+<h2>The same table, used backwards at the end</h2>
+<p>The vector $x_t$ is the first value of the residual stream: the 128-number scratchpad for position $t$ that every layer reads from and adds to.</p>
+<p>At the top of the network, the final vector has to become a score for each of the 516 tokens. We reuse the embedding table for that (this reuse is what "tied embeddings" means).</p>
+</div>
+${formula({
+  say: 'A token\'s score is the dot product of the final vector with that token\'s embedding. Pointing toward a token\'s row means predicting it.',
+  tex: html`\text{score of token } j \;=\; h_t \cdot E[j]`,
+  where: [
+    [html`h_t`, 'the final 128-number vector at position <i>t</i>, after all the layers'],
+    [html`E[j]`, 'row <i>j</i> of the same embedding table used at the start'],
+  ],
+  note: `Doing this for all 516 rows at once is the matrix product $h_t E^\\top$. The 516 scores are called ${T('logit', 'logits')}.`,
+  code: ['llm/model.py', 'GPT.unembed'],
+})}
+<div class="prose">
 <p>So "predict cow" literally means "end with a vector that points toward cow's embedding."</p>
 </div>
-${codeRef('llm/model.py: GPT.embed, GPT.unembed() · llm/server.py: /api/embeddings')}
+${recap([
+  'An embedding is a learned row of 128 numbers per token. Looking it up is the model\'s first step.',
+  'Training arranges the rows so that similar tokens point in similar directions.',
+  'The embedding carries no position. That is added inside attention.',
+  'The same table turns the final vector back into scores: predicting a token means pointing at its row.',
+], `each vector so far knows only about its own token. <a href="#/attention">Attention</a> is how tokens share information with each other.`)}
 ${deeper([
   ['3Blue1Brown: Transformers, the tech behind LLMs', 'https://www.3blue1brown.com/lessons/gpt', 'the word-embedding section is beautiful'],
   ['The Illustrated Word2vec', 'https://jalammar.github.io/illustrated-word2vec/', 'Jay Alammar, on where the idea of learned word vectors came from'],

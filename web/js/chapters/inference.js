@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, slider, select, lineChart, onDispose } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, slider, select, lineChart, onDispose, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { post, hasModel, latest } from '../api.js';
 
 export default {
@@ -8,54 +8,100 @@ export default {
 <div class="kicker">Chapter 13 · Part IV</div>
 <h1>Inference &amp; serving</h1>
 <p class="lede">Training happens once. ${T('inference')} happens billions of times a day, and nearly every modern architecture change is partly about making it cheaper.</p>
+${tldr([
+  'Answering a request has two phases: read the whole prompt at once, then write one token at a time.',
+  `The ${T('kv_cache')} stores work from earlier tokens so it is never redone. Its size is the main memory cost of long contexts.`,
+  'Serving many users together is cheap, because the expensive part (reading the weights) is shared.',
+  'Two more tricks: guess several tokens and verify them at once, and store numbers in fewer bits.',
+])}
 <div class="prose">
 <h2>Two phases: prefill and decode</h2>
-<p>Generation is ${T('autoregressive')}: one token at a time, each depending on all previous ones. A request runs in two very different phases:</p>
-<ul>
-<li>${T('prefill')}: the whole prompt goes through the model in one parallel pass. Lots of ${T('matmul', 'matrix-multiply')} work per byte of weights loaded, so it's <b>compute-bound</b>. It determines ${T('ttft')}.</li>
-<li>${T('decode')}: each new token is a forward pass over just one position. The ${T('gpu')} has to stream <i>all</i> the weights (and the cache) from memory to do very little arithmetic, so it's <b>memory-bandwidth-bound</b>. It determines ${T('tpot')}.</li>
-</ul>
+<p>Generation is ${T('autoregressive')}: one token at a time, each depending on all the previous ones. A request runs in two very different phases.</p>
+<table class="t">
+<tr><th>phase</th><th>what happens</th><th>the bottleneck</th><th>what users feel</th></tr>
+<tr><td>${T('prefill')}</td><td>The whole prompt goes through the model in one parallel pass.</td><td><b>Compute.</b> Lots of ${T('matmul', 'matrix-multiply')} work per byte of weights loaded.</td><td>${T('ttft')}</td></tr>
+<tr><td>${T('decode')}</td><td>Each new token is a forward pass over just one position.</td><td><b>Memory bandwidth.</b> The ${T('gpu')} must stream <i>all</i> the weights (and the cache) from memory to do very little arithmetic.</td><td>${T('tpot')}</td></tr>
+</table>
 <h2>The KV cache</h2>
-<p>At decode step $t$, the new token's query must attend to the keys and values of all $t$ previous tokens. Those don't change (causal masking means old tokens never see new ones),
-so we compute them once and keep them: the ${T('kv_cache')}. Each step then computes K and V for just one new token and appends them.
-Without the cache, step $t$ would recompute all $t$ positions, which is quadratic total work.</p>
+<p>At each decode step, the new token's query has to attend to the keys and values of every earlier token.</p>
+<p>Those keys and values never change. The causal mask means old tokens never see new ones. So we compute them once and keep them. That store is the KV cache.</p>
+<ul>
+<li><b>With the cache:</b> each step computes keys and values for one new token and appends them.</li>
+<li><b>Without it:</b> each step recomputes every earlier position. Total work grows with the square of the length.</li>
+</ul>
 </div>
 <div id="w-kv"></div>
+${src('llm/model.py', 'Attention.forward', { open: true, from: 'if kv_cache is not None', to: 'kv_cache["k"], kv_cache["v"] = k, v', note: 'The whole cache: glue the new token\'s keys and values onto the stored ones.' })}
+${src('llm/infer.py', 'generate', { note: 'Prefill (one call on the whole prompt), then decode (one call per new token, passing the caches).' })}
+<p class="lead-in"><b>Measure it.</b> Prefill and per-token decode time for our model, on the machine running the server.</p>
+<div id="w-live"></div>
 <div class="prose">
-<p>The cache's size is the main memory cost of serving long contexts:</p>
-<div class="mathbox">$$\text{KV bytes} = 2 \times n_{\text{layers}} \times n_{\text{kv heads}} \times d_{\text{head}} \times \text{context} \times \text{batch} \times \text{bytes per value}$$</div>
-<p>This formula explains the 2023–2026 architecture trends: ${T('gqa')} shrinks $n_{\text{kv heads}}$; ${T('mla')} caches a small latent instead; ${T('swa')} caps the effective context for most layers;
-${T('linear_attn')} replaces the cache with a fixed-size state; ${T('quant', 'quantizing')} the cache to ${T('fp8')} halves the bytes per value (and DeepSeek-V4.1-Flash now stores most of it in 4 bits).</p>
+<h3>The cache is the main memory cost of long contexts</h3>
+</div>
+${formula({
+  say: 'Two things stored (keys and values) × every layer × every key/value head × the head size × every token in the context × every user in the batch × the bytes per number.',
+  tex: html`\text{KV bytes} = 2 \times n_{\text{layers}} \times n_{\text{kv heads}} \times d_{\text{head}} \times \text{context} \times \text{batch} \times \text{bytes per value}`,
+  where: [
+    [html`2`, 'one key vector and one value vector per token'],
+    [html`n_{\text{layers}}`, 'every layer keeps its own cache'],
+    [html`n_{\text{kv heads}} \times d_{\text{head}}`, 'how many numbers one layer stores per token'],
+    [html`\text{context} \times \text{batch}`, 'how many tokens are being held in total'],
+    [html`\text{bytes per value}`, 'how precisely each number is stored (2 bytes for 16-bit)'],
+  ],
+})}
+<div class="prose">
+<p>This one formula explains the architecture trends of 2023–2026. Each trend attacks one factor:</p>
+<table class="t">
+<tr><th>idea</th><th>what it shrinks</th></tr>
+<tr><td>${T('gqa')}</td><td>the number of KV heads</td></tr>
+<tr><td>${T('mla')}</td><td>caches one small latent vector instead of full keys and values</td></tr>
+<tr><td>${T('swa')}</td><td>the effective context, for most layers</td></tr>
+<tr><td>${T('linear_attn')}</td><td>replaces the growing cache with a fixed-size state</td></tr>
+<tr><td>${T('quant', 'quantizing')} the cache</td><td>the bytes per value. ${T('fp8')} halves it (and DeepSeek-V4.1-Flash now stores most of it in 4 bits)</td></tr>
+</table>
 </div>
 <div id="w-calc"></div>
 <div class="prose">
 <h2>Serving many users at once</h2>
 <ul>
-<li><b>Batching.</b> Decode is memory-bound, so processing 64 users' next tokens together costs barely more than one: the weights are read once. ${T('batching')} adds and removes requests every step instead of waiting for a whole batch to finish.</li>
-<li>${T('paged')} stores the cache in fixed-size blocks, like virtual memory, so memory isn't wasted on fragmentation. It's the core idea of vLLM.
-${T('prefix_cache')} reuses the cache of a shared system prompt across requests.</li>
-<li>${T('disagg')}: since prefill and decode want different hardware tradeoffs, large deployments run them on separate GPU pools and ship the KV cache between them.</li>
+<li><b>${T('batching')}.</b> Decode is limited by reading the weights from memory. Processing 64 users' next tokens together costs barely more than one, because the weights are read once. Requests are added and removed every step instead of waiting for a whole batch to finish.</li>
+<li><b>${T('paged')}.</b> Store the cache in fixed-size blocks, like virtual memory, so memory isn't wasted on fragmentation. It's the core idea of vLLM.</li>
+<li><b>${T('prefix_cache')}.</b> Reuse the cache of a shared system prompt across requests.</li>
+<li><b>${T('disagg')}.</b> Prefill and decode want different hardware tradeoffs, so large deployments run them on separate GPU pools and ship the KV cache between them.</li>
 </ul>
 <h2>Speculative decoding: guess, then verify</h2>
-<p>Checking $k$ proposed tokens costs the big model about the same as generating one, because one forward pass scores all positions in parallel, just like prefill.
-${T('specdec')} has a cheap drafter propose $k$ tokens, then the big model verifies them in one pass and keeps the longest prefix it agrees with, plus one token of its own.
-With the right acceptance rule the output distribution is <b>exactly</b> the big model's, so quality is unchanged. Modern drafters: ${T('eagle')}, or the model's own ${T('mtp')} heads (DeepSeek-V3/V4, Qwen3-Next, Qwen3.8), and DeepSeek-V4.1-Flash's “DSpark”, which drafts several tokens at once.</p>
+<p>Here is a useful asymmetry. <i>Checking</i> several proposed tokens costs the big model about the same as <i>generating</i> one, because one forward pass scores all positions in parallel, just like prefill.</p>
+<p>${T('specdec')} uses that:</p>
+<ol class="flow-steps">
+<li>A cheap drafter proposes several tokens.</li>
+<li>The big model checks them all in one pass.</li>
+<li>Keep the longest run it agrees with, plus one token of its own.</li>
+</ol>
+<p>With the right acceptance rule, the output distribution is <b>exactly</b> the big model's. Quality is unchanged; only speed improves.</p>
 </div>
 <div id="w-spec"></div>
 <div class="prose">
-<h2>Quantization</h2>
-<p>A 70B-parameter model in ${T('bf16')} is 140 GB of weights. ${T('quant')} stores them in fewer bits: 8-bit (${T('fp8')}) is now the default for serving, and 4-bit formats (${T('fp4')}, ${T('int4')}) are common.
-The trick that makes 4 bits work is <b>block scaling</b>: every block of 16–32 numbers shares one scale factor, so an outlier only hurts its own block.
-The two common 4-bit floating-point formats, ${T('mxfp4')} and ${T('nvfp4')}, store each number as “E2M1” (1 sign bit, 2 exponent bits, 1 mantissa bit), so the only representable values are
-±0, 0.5, 1, 1.5, 2, 3, 4 and 6 times the block's scale. MXFP4 uses blocks of 32 with a power-of-two scale; NVFP4 uses blocks of 16 with a finer 8-bit (FP8) scale.</p>
+<h2>Quantization: fewer bits per number</h2>
+<p>A 70B-parameter model in ${T('bf16')} is 140 GB of weights. ${T('quant')} stores them in fewer bits. 8-bit (FP8) is now the default for serving, and 4-bit formats (${T('fp4')}, ${T('int4')}) are common.</p>
+<p><b>The trick that makes 4 bits work is block scaling.</b> Every block of 16–32 numbers shares one scale factor. An outlier then only hurts its own block.</p>
 </div>
 <div id="w-quant"></div>
-<div id="w-live"></div>
-${callout('modern', 'In production · 2026', `A typical high-end deployment: FP8 or FP4 weights, an FP8 (or now FP4) KV cache, paged attention + continuous batching (vLLM or SGLang), prefix caching, an EAGLE-3 or MTP drafter,
-and prefill/decode disaggregation across nodes. Agentic workloads made contexts very long: most tokens served are <i>input</i> (about 15 prompt tokens per generated token on OpenRouter in late 2025),
-so prefix caching and cheap prefill matter. Reasoning models made outputs long too, since a single answer can involve tens of thousands of reasoning tokens.
-Together that's why KV-cache size and decode speed now drive architecture choices.`)}
-${codeRef('llm/infer.py: generate() (prefill, then one-token decode steps with kv_caches), sample_batch()')}
+${aside('Detail', 'The two common 4-bit float formats', `<p>${T('mxfp4')} and ${T('nvfp4')} both store each number as "E2M1": 1 sign bit, 2 exponent bits, 1 mantissa bit. So the only representable values are ±0, 0.5, 1, 1.5, 2, 3, 4 and 6 times the block's scale.</p>
+<ul>
+<li>MXFP4 uses blocks of 32 with a power-of-two scale.</li>
+<li>NVFP4 uses blocks of 16 with a finer 8-bit (FP8) scale.</li>
+</ul>`)}
+${aside('In production · 2026', 'A typical high-end deployment', `<p><b>The stack:</b> FP8 or FP4 weights, an FP8 (or now FP4) KV cache, paged attention + continuous batching (vLLM or SGLang), prefix caching, a drafter, and prefill/decode disaggregation across nodes.</p>
+<p><b>Drafters:</b> ${T('eagle')}, or the model's own ${T('mtp')} heads (DeepSeek-V3/V4, Qwen3-Next, Qwen3.8), and DeepSeek-V4.1-Flash's “DSpark”, which drafts several tokens at once.</p>
+<p><b>Inputs got long.</b> Agentic workloads made contexts very long: most tokens served are <i>input</i> (about 15 prompt tokens per generated token on OpenRouter in late 2025). So prefix caching and cheap prefill matter.</p>
+<p><b>Outputs got long too.</b> With reasoning models, a single answer can involve tens of thousands of reasoning tokens.</p>
+<p>Together that's why KV-cache size and decode speed now drive architecture choices.</p>`)}
+${recap([
+  'Prefill reads the prompt in parallel and is limited by compute. Decode writes one token at a time and is limited by memory speed.',
+  'The KV cache trades memory for time. Its size scales with layers × heads × context × users.',
+  'Batching users together is nearly free during decode.',
+  'Speculative decoding and quantization buy speed and memory without (or with little) loss in quality.',
+], `<a href="#/frontier">The frontier</a> maps how today's largest open models differ from the one you just built.`)}
 ${deeper([
   ['Efficient Memory Management for LLM Serving with PagedAttention (vLLM)', 'https://arxiv.org/abs/2309.06180', 'Kwon et al. 2023'],
   ['Fast Inference from Transformers via Speculative Decoding', 'https://arxiv.org/abs/2211.17192', 'Leviathan et al. 2022'],

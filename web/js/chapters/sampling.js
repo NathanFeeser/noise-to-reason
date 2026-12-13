@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, slider, probBars, vis, esc, tokenChips, seqColor, rgb } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, slider, probBars, vis, esc, tokenChips, seqColor, rgb, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { post, hasModel, latest } from '../api.js';
 
 export default {
@@ -7,34 +7,89 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 6 · Part I</div>
 <h1>Logits, softmax & sampling</h1>
-<p class="lede">The network outputs one raw score per vocabulary token. Turning those scores into text involves a choice, and that choice is why the same prompt can give different answers.</p>
+<p class="lede">The network outputs one raw score per token. Turning those scores into text involves a choice, and that choice is why the same prompt can give different answers.</p>
+${roadmap('sampling')}
+${tldr([
+  `The model's raw scores are called ${T('logit', 'logits')}. ${T('softmax')} turns them into probabilities that sum to 100%.`,
+  `${T('temperature')} is a dial: low makes the model predictable, high makes it adventurous.`,
+  'Filters such as top-k and top-p cut off the long tail of unlikely tokens before sampling.',
+  'Generating text is this step in a loop: pick a token, append it, run the model again.',
+])}
 <div class="prose">
-<h2>From logits to probabilities</h2>
-<p>The last layer produces a vector $z \in \mathbb{R}^{V}$ of ${T('logit', 'logits')}, one per token in the ${T('vocab')}. ${T('softmax')} turns them into a probability distribution:</p>
-<div class="mathbox">$$p_i = \frac{e^{z_i / \tau}}{\sum_{j=1}^{V} e^{z_j / \tau}}$$</div>
-<p>Exponentiating makes everything positive and turns <i>differences</i> in logits into <i>ratios</i> of probability: at $\tau = 1$, a logit 2.3 higher means 10× more likely (in general the ratio is $e^{\Delta z/\tau}$).
-Adding a constant to every logit changes nothing. $\tau$ is the ${T('temperature')}:</p>
-<ul>
-<li>$\tau \to 0$: all mass goes to the top token (${T('greedy')}). Deterministic, safe, and prone to loops.</li>
-<li>$\tau = 1$: the model's actual learned distribution.</li>
-<li>$\tau > 1$: flatter, so more surprising choices and more mistakes.</li>
-</ul>
-<h2>Truncation: cutting off the long tail</h2>
-<p>Even a good model puts a little probability on thousands of bad tokens, and over a long generation you will eventually sample one. Truncation samplers zero out the tail and renormalize:</p>
-<ul>
-<li>${T('topk')}: keep the $k$ most likely tokens.</li>
-<li>${T('topp')}: keep the smallest set whose cumulative probability reaches $p$. It adapts: few tokens when confident, many when uncertain.</li>
-<li>${T('minp')}: keep tokens with $p_i \ge p_{\min} \cdot p_{\max}$. Also adaptive; it appeared in llama.cpp in late 2023 and spread to vLLM and Hugging Face in 2024.</li>
-</ul>
-<p>When several are switched on, our server applies them in that order (temperature, then top-k, then top-p, then min-p), renormalizing after each step.
-Serving libraries differ slightly in the order they use.</p>
-<p>The ${T('entropy')} $H = -\sum_i p_i \ln p_i$ measures how unsure the model is. With the natural log it is measured in ${T('nat')}: 0 means certain, and $\ln 516 \approx 6.25$ is a uniform guess over our vocabulary.</p>
+<h2>From scores to probabilities</h2>
+<p>The last layer gives one logit for each of the 516 tokens in the ${T('vocab')}. A logit can be any number, positive or negative. Softmax turns the list into probabilities.</p>
 </div>
+${formula({
+  say: 'Divide every score by the temperature. Raise e to each result, which makes everything positive. Then divide by the total so they sum to 1.',
+  tex: html`p_i = \frac{e^{z_i / \tau}}{\sum_{j=1}^{V} e^{z_j / \tau}}`,
+  where: [
+    [html`z_i`, 'the logit (raw score) of token <i>i</i>'],
+    [html`\tau`, 'the temperature. 1 leaves the scores as the model learned them'],
+    [html`V`, 'the vocabulary size, 516 for us. The bottom sums over every token'],
+    [html`p_i`, 'the probability of token <i>i</i>'],
+  ],
+  code: ['llm/infer.py', 'filter_logits', { from: 'logits = logits / temperature', to: 'probs = logits.masked_fill' }],
+})}
+<div class="prose">
+<p>Two facts worth remembering:</p>
+<ul>
+<li><b>Differences become ratios.</b> At temperature 1, a logit that is 2.3 higher means 10× more likely.</li>
+<li><b>Only differences matter.</b> Adding the same constant to every logit changes nothing.</li>
+</ul>
+<h2>Temperature: one dial for randomness</h2>
+<table class="t">
+<tr><th>temperature</th><th>what happens</th></tr>
+<tr><td>near 0</td><td>All probability goes to the top token. This is ${T('greedy')}: deterministic and safe, but prone to loops.</td></tr>
+<tr><td>1</td><td>The model's actual learned distribution.</td></tr>
+<tr><td>above 1</td><td>Flatter. More surprising choices, and more mistakes.</td></tr>
+</table>
+</div>
+<p class="lead-in"><b>Try the dial.</b> The bars are the model's real next-token probabilities for your prompt.</p>
 <div id="w-dist"></div>
+<div class="try"><span class="box-label">Try this</span><ul>
+<li>A confident prompt ("A cow says") versus an open one ("One day,"). Watch the entropy number.</li>
+<li>Drag temperature to 0.2, then to 1.5.</li>
+<li>Turn on top-k or top-p and see which bars get struck through.</li>
+</ul></div>
+<div class="prose">
+<h2>Cutting off the long tail</h2>
+<p>Even a good model puts a little probability on thousands of bad tokens. Over a long generation you will eventually sample one. Truncation filters remove the tail, then rescale what is left to sum to 1.</p>
+<table class="t">
+<tr><th>filter</th><th>keeps</th><th>note</th></tr>
+<tr><td>${T('topk')}</td><td>the $k$ most likely tokens</td><td>Fixed size, whether the model is sure or not.</td></tr>
+<tr><td>${T('topp')}</td><td>the smallest set whose probabilities add up to $p$</td><td>Adapts: few tokens when confident, many when uncertain.</td></tr>
+<tr><td>${T('minp')}</td><td>tokens at least $p_{\min}$ times as likely as the top token</td><td>Also adaptive. Appeared in llama.cpp in late 2023 and spread to vLLM and Hugging Face in 2024.</td></tr>
+</table>
+<p>When several are on, our server applies them in this order: temperature, top-k, top-p, min-p, rescaling after each. Serving libraries differ slightly in the order.</p>
+</div>
+${src('llm/infer.py', 'filter_logits', { note: 'All four knobs in 25 lines. Each <code>keep &amp;=</code> line is one filter.' })}
+<div class="prose">
+<h2>How unsure is the model? Entropy</h2>
+<p>${T('entropy')} is one number for how spread out a distribution is. It is 0 when the model is certain and largest when every token is equally likely.</p>
+</div>
+${formula({
+  say: 'For every token, multiply its probability by the log of its probability. Add them all up and flip the sign.',
+  tex: html`H = -\sum_i p_i \ln p_i`,
+  where: [
+    [html`p_i`, 'the probability of token <i>i</i>'],
+    [html`\ln`, `the natural logarithm, so the answer is in ${T('nat')}`],
+  ],
+  note: html`For our model: 0 means certain, and $\ln 516 \approx 6.25$ is a uniform guess over the whole vocabulary.`,
+})}
+<div class="prose">
+<h2>Generation is this, in a loop</h2>
+<p>To write text the model picks one token, appends it to the input, and runs again. Each token is colored below by the probability it had when it was picked.</p>
+</div>
 <div id="w-gen"></div>
-${callout('', 'Reasoning models and temperature', `${T('rl')}-trained ${T('reasoning_model', 'reasoning models')} are usually sampled at $\\tau \\approx 0.6$–$1.0$, not greedily (DeepSeek-R1 and Qwen3's thinking mode recommend about 0.6).
-That is close to the temperature of their RL rollouts, the samples they learned from, and greedy decoding can get stuck repeating itself in a long ${T('cot')}.`)}
-${codeRef('llm/infer.py: filter_logits(), generate() · llm/server.py: /api/next, /api/generate')}
+${src('llm/infer.py', 'generate', { from: 'for _ in range(max_new)', to: 'c["len"] += 1', note: 'The loop: filter the last position\'s logits, sample one token, feed it back in.' })}
+${aside('In production · 2026', 'Reasoning models and temperature', `<p>${T('rl')}-trained ${T('reasoning_model', 'reasoning models')} are usually sampled at a temperature of about 0.6–1.0, not greedily (DeepSeek-R1 and Qwen3's thinking mode recommend about 0.6).</p>
+<p>That is close to the temperature of their RL rollouts, the samples they learned from. And greedy decoding can get stuck repeating itself in a long ${T('cot')}.</p>`)}
+${recap([
+  'Softmax turns logits into probabilities. Only the differences between logits matter.',
+  'Temperature rescales the logits before softmax: low is sharp, high is flat.',
+  'Top-k, top-p and min-p remove unlikely tokens so a long generation doesn\'t derail.',
+  'Text generation is "predict, pick, append" repeated.',
+], `that completes Part I, the machine. Part II asks where its 800,000 numbers came from, starting with <a href="#/loss">loss & gradient descent</a>.`)}
 ${deeper([
   ['The Curious Case of Neural Text Degeneration', 'https://arxiv.org/abs/1904.09751', 'Holtzman et al. 2019, which introduced nucleus (top-p) sampling'],
   ['Min-p sampling', 'https://arxiv.org/abs/2407.01082', 'Nguyen et al. 2024'],

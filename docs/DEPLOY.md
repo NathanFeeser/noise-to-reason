@@ -75,7 +75,8 @@ gcloud run services update llm-atlas --region us-central1 --update-env-vars KEY=
 
 | variable | default | meaning |
 |---|---|---|
-| `ATLAS_SOURCE_URL` | none | link to the code (for example a GitHub repository), shown in the Training Lab and on the welcome page |
+| `ATLAS_SOURCE_URL` | the GitHub repository | link to the code, shown in the Training Lab and on the welcome page |
+| `ATLAS_REPO_URL` | `https://github.com/NathanFeeser/noise-to-reason` | the GitHub repository that the "View on GitHub" links under each code block point into (branch `main`) |
 | `ATLAS_RATE_PER_MIN` | 240 | API requests allowed per visitor per minute |
 | `ATLAS_TORCH_THREADS` | 1 | PyTorch CPU threads per request (1 is fastest for this tiny model) |
 

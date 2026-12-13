@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, tokenChips, slider, esc, vis, tokColor } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, tokenChips, slider, esc, vis, tokColor, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { post, get, hasModel } from '../api.js';
 
 export default {
@@ -7,55 +7,70 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 1 · Part I</div>
 <h1>Text → tokens</h1>
-<p class="lede">A neural network can only do arithmetic on numbers. Step zero is turning text into a sequence of integers,
-and the way you do it quietly shapes everything the model can and can't do.</p>
+<p class="lede">A neural network can only do arithmetic on numbers. So the first step is to turn text into a list of integers.</p>
+${roadmap('tokens')}
+${tldr([
+  `A ${T('tokenizer')} cuts text into pieces called ${T('token', 'tokens')} and gives each piece an integer ID.`,
+  `Modern models use <b>subword</b> pieces, learned from data with ${T('bpe')}.`,
+  `Ours has a ${T('vocab')} of 516 tokens. You can run it live below.`,
+  `How text is split explains several odd things ${T('llm', 'LLMs')} do.`,
+])}
 <div class="prose">
-<h2>Characters, words, or something in between?</h2>
-<p>A ${T('tokenizer')} splits text into ${T('token', 'tokens')} and maps each to an integer ID from a fixed ${T('vocab')}.
-There are three obvious designs:</p>
-<ul>
-<li><b>Characters (or bytes).</b> Tiny vocabulary (256 bytes covers any text), but sequences are long. A model with a fixed ${T('context')} sees less text, and ${T('attention')} cost grows with length.</li>
-<li><b>Whole words.</b> Short sequences, but the vocabulary explodes. A word never seen in training ("Zoeville") becomes an unknown token.</li>
-<li><b>Subwords.</b> Common words get one token, rare words are spelled from pieces. This is what every modern ${T('llm')} uses, built with ${T('bpe')}.</li>
-</ul>
-<h2>Byte-pair encoding, the algorithm</h2>
-<p>BPE is learned from data, before the model is trained:</p>
-<ol class="flow-steps">
-<li>Pre-split text with a regular expression into chunks: words, single digits and punctuation runs, each optionally with its leading space. Merges never cross chunk boundaries.</li>
-<li>Write every chunk as raw ${T('utf8')} bytes: 256 starting tokens, so <i>any</i> string is encodable.</li>
-<li>Count every adjacent pair of tokens across the corpus. Merge the most frequent pair into a new token, and record the merge.</li>
-<li>Repeat until the vocabulary reaches its target size (ours: 256 bytes + 256 merges + 4 special tokens = 516).</li>
-</ol>
-<p>To encode new text, replay the recorded merges in order. Decoding just concatenates each token's bytes.</p>
+<h2>What should one token be?</h2>
+<p>There are three obvious choices.</p>
+<table class="t">
+<tr><th>one token is…</th><th>good</th><th>bad</th></tr>
+<tr><td><b>a character</b> (or byte)</td><td>Tiny vocabulary: 256 bytes cover any text.</td><td>Sequences get long. The model has a fixed ${T('context')}, so it sees less text, and ${T('attention')} cost grows with length.</td></tr>
+<tr><td><b>a whole word</b></td><td>Short sequences.</td><td>The vocabulary explodes, and a word never seen in training ("Zoeville") becomes an unknown token.</td></tr>
+<tr><td><b>a subword</b></td><td>Common words get one token. Rare words are spelled from pieces.</td><td>You have to learn the pieces first.</td></tr>
+</table>
+<p>Every modern LLM uses subwords. The standard way to learn them is byte-pair encoding.</p>
 </div>
+<p class="lead-in"><b>See it first.</b> Type anything and watch it become tokens.</p>
 <div id="w-live"></div>
+<div class="prose">
+<h2>How byte-pair encoding learns its pieces</h2>
+<p>BPE runs once, on the training text, before the model exists. The idea: start from single bytes and keep gluing together the pair that appears most often.</p>
+<ol class="flow-steps">
+<li><b>Split into chunks.</b> A regular expression cuts the text into words, single digits and runs of punctuation, each with its leading space if it has one. Merges never cross a chunk boundary.</li>
+<li><b>Start from bytes.</b> Write every chunk as raw ${T('utf8')} bytes. That gives 256 starting tokens, so <i>any</i> string can be encoded.</li>
+<li><b>Merge the most frequent pair.</b> Count every pair of neighbouring tokens across the corpus. Turn the most frequent pair into one new token and record the merge.</li>
+<li><b>Repeat</b> until the vocabulary is the size you want. Ours: 256 bytes + 256 merges + 4 special tokens = 516.</li>
+</ol>
+<p>To <b>encode</b> new text, replay the recorded merges in the order they were learned. To <b>decode</b>, join each token's bytes back together.</p>
+</div>
+${src('llm/tokenizer.py', 'BPETokenizer.train', { open: true, from: 'for m in range(n_merges)', to: 'seqs[w] = _merge', note: 'Step 3 and 4: the whole learning loop. <code>pairs</code> counts neighbours, <code>best</code> is the winner, <code>_merge</code> glues it everywhere.' })}
+<p class="lead-in"><b>Watch it encode.</b> Drag the slider to apply the learned merges one at a time, then look at which merges were learned first.</p>
 <div id="w-steps"></div>
 <div id="w-merges"></div>
+${src('llm/tokenizer.py', 'BPETokenizer._encode_chunk', { note: 'Encoding one chunk: keep applying the earliest-learned merge that fits.' })}
 <div class="prose">
-<h2>Design choices that matter</h2>
+<h2>Two design choices worth knowing</h2>
 <h3>Numbers are split into single digits</h3>
-<p>Our pre-split regex sends every digit to its own chunk, so "<code>47</code>" is always two tokens, one per digit. (After a space, the first digit
-carries the space: " 47" is <code>·4</code>, <code>7</code>, and <code>·4</code> is a different token from <code>4</code>.) If BPE were allowed to merge digits freely,
-"47" might be one token and "48" two, and the model would have to learn arithmetic separately for every arbitrary chunking.
-Llama 3 and DeepSeek-V3 cap digit groups at 3; Qwen and Gemma split numbers into single digits.
-Try typing <code>12345 + 678</code> above to see.</p>
+<p>Our chunking rule gives every digit its own chunk, so <code>47</code> is always two tokens.</p>
+<p>Why? If BPE could merge digits freely, "47" might be one token and "48" two. The model would then have to learn arithmetic separately for every arbitrary split.</p>
+<p>One detail: after a space, the first digit carries the space. So " 47" is <code>·4</code>, <code>7</code>, and <code>·4</code> is a different token from <code>4</code>. Type <code>12345 + 678</code> in the live tokenizer to see it.</p>
 <h3>Special tokens</h3>
-<p>We reserve <code>&lt;|bos|&gt;</code> (beginning of sequence) plus <code>&lt;|user|&gt;</code>, <code>&lt;|assistant|&gt;</code>, <code>&lt;|end|&gt;</code>
-for the ${T('chat_template')} used in <a href="#/sft">fine-tuning</a>. BPE merges never produce them. But a tokenizer that parses the literal string
-<code>&lt;|end|&gt;</code> into the special token would let a user fake a turn marker just by typing it. So real systems encode user text with special-token parsing
-switched off. Our server does the same: the live tokenizer above shows special tokens (so you can see them), but text you send to the chat model is always
-encoded as plain characters.</p>
-<h3>Tokenization explains many LLM quirks</h3>
+<p>We reserve four tokens that BPE merges can never produce: <code>&lt;|bos|&gt;</code> (beginning of sequence), plus <code>&lt;|user|&gt;</code>, <code>&lt;|assistant|&gt;</code> and <code>&lt;|end|&gt;</code>. The last three mark who is speaking in the ${T('chat_template')} used for <a href="#/sft">fine-tuning</a>.</p>
+<p>There is a safety catch. If the tokenizer turned the typed text <code>&lt;|end|&gt;</code> into the real special token, a user could fake a turn marker just by typing it. So real systems encode user text with special-token parsing switched off, and our server does the same. (The live tokenizer above does show special tokens, so you can see them.)</p>
+<h2>Tokenization explains some LLM quirks</h2>
 <ul>
-<li><b>"How many r's in strawberry?"</b> The model sees something like <code>str</code>·<code>aw</code>·<code>berry</code>, not letters. Counting letters means recalling how each token is spelled.</li>
-<li><b>Non-English text costs more.</b> A tokenizer trained mostly on English gives other languages, and code, fewer merges. Those texts use more tokens, so they cost more and fit less into the context.</li>
-<li><b>Leading spaces matter.</b> <code>·the</code> and <code>the</code> are different tokens with different embeddings.</li>
+<li><b>"How many r's in strawberry?"</b> The model sees something like <code>str</code>·<code>aw</code>·<code>berry</code>, not letters. To count letters it has to recall how each token is spelled.</li>
+<li><b>Non-English text costs more.</b> A tokenizer trained mostly on English has fewer merges for other languages and for code. Those texts need more tokens, so they cost more and less of them fits in the context.</li>
+<li><b>Leading spaces matter.</b> <code>·the</code> and <code>the</code> are different tokens with different ${T('embedding', 'embeddings')}.</li>
 </ul>
 </div>
-${callout('modern', 'In production · 2026', `Frontier tokenizers are still BPE-based (byte-level, or SentencePiece BPE with byte fallback as in Gemma), with roughly 100k–260k tokens: OpenAI's <code>o200k</code> family (GPT-4o, gpt-oss), Llama 3's 128k, Qwen3's ~151k (Qwen3.5: ~248k), Gemma's 262k.
-Bigger vocabularies compress text better (fewer tokens per word), at the cost of a larger ${T('embedding')} table. The tokenizer is frozen before pretraining
-and essentially never changed afterwards. That is why tokenizer design gets a lot of up-front scrutiny.`)}
-${codeRef('llm/tokenizer.py: BPETokenizer.train(), encode(), encode_steps()')}
+${aside('In production · 2026', 'What real tokenizers look like', `<p>Frontier tokenizers are still BPE-based: either byte-level, or SentencePiece BPE with byte fallback as in Gemma. They have roughly 100k–260k tokens: OpenAI's <code>o200k</code> family (GPT-4o, gpt-oss), Llama 3's 128k, Qwen3's ~151k (Qwen3.5: ~248k), Gemma's 262k.</p>
+<p>A bigger vocabulary compresses text better (fewer tokens per word) but needs a larger embedding table.</p>
+<p>Digit handling varies: Llama 3 and DeepSeek-V3 cap digit groups at 3, while Qwen and Gemma split numbers into single digits like we do.</p>
+<p>The tokenizer is frozen before pretraining and essentially never changed afterwards. That is why its design gets so much scrutiny up front.</p>`)}
+${recap([
+  'Text becomes a list of integer token IDs before the model sees it.',
+  'BPE learns subword tokens by repeatedly merging the most frequent neighbouring pair.',
+  'Starting from bytes means any text can be encoded, even words never seen before.',
+  'The model never sees letters, only tokens. Many quirks follow from that.',
+], `an ID like 412 carries no meaning. <a href="#/embeddings">Tokens → vectors</a> shows how each ID becomes a list of numbers the model can work with.`)}
+${src('llm/tokenizer.py', 'BPETokenizer.encode', { note: 'The full encoder, including the <code>allow_special</code> switch described above.' })}
 ${deeper([
   ["Let's build the GPT Tokenizer (video)", 'https://www.youtube.com/watch?v=zduSFxRajkE', 'Karpathy. Two hours that demystify everything above'],
   ['minbpe', 'https://github.com/karpathy/minbpe', 'minimal, readable BPE in Python. Our tokenizer.py follows the same structure'],

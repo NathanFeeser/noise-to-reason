@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, widget, slider, probBars, lineChart } from '../ui.js';
+import { html, h, callout, deeper, widget, slider, probBars, lineChart, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 
 const RESP = [
   { text: 'A duck says quack.', r: 2.0, note: 'correct, concise' },
@@ -14,55 +14,135 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 11 · Part III</div>
 <h1>Preferences: RLHF &amp; DPO</h1>
-<p class="lede">For "What is 27 + 18 + 36?" there is one right answer. For "Explain this bug" or "Write a kinder email" there isn't, but people can still easily say which of two answers is
-<i>better</i>. Preference learning turns those comparisons into a training signal.</p>
+<p class="lede">For "What is 27 + 18 + 36?" there is one right answer. For "Explain this bug" or "Write a kinder email" there isn't, but people can still easily say which of two answers is <i>better</i>.</p>
+${roadmap('preferences')}
+${tldr([
+  'Preference learning turns "A is better than B" judgments into a training signal.',
+  `The classic recipe, ${T('rlhf')}, first trains a second model to score answers, then pushes the language model toward high scores.`,
+  'A leash keeps the model close to where it started, because the scorer is imperfect and can be fooled.',
+  `${T('dpo')} gets a similar result with one simple loss and no scorer.`,
+  'This chapter is concept-only: our tiny model doesn\'t run these methods, but three small demos do, in your browser.',
+])}
 <div class="prose">
 <h2>The classic recipe: RLHF</h2>
-<p>${T('rlhf')} (InstructGPT, 2022; the method behind the original ChatGPT) has three stages:</p>
+<p>RLHF comes from InstructGPT (2022) and is the method behind the original ChatGPT. It has three stages.</p>
 <ol class="flow-steps">
-<li><b>${T('sft')}</b> on a base model (previous chapter).</li>
-<li><b>Train a ${T('rm')}.</b> Sample two responses to a prompt, ask a human which is better, repeat hundreds of thousands of times. Train a model $r_\phi(x, y)$ that outputs one number,
-so that preferred responses score higher. The standard loss comes from the ${T('bt')} model of pairwise comparisons, where $y_w$ is the preferred ("winning") response, $y_l$ the other one,
-and $\sigma(z) = 1/(1+e^{-z})$ is the ${T('sigmoid')}, which squashes any score difference into a probability:
-$$P(y_w \succ y_l) = \sigma\big(r_\phi(x,y_w) - r_\phi(x,y_l)\big), \qquad \mathcal{L}_{\text{RM}} = -\log \sigma\big(r_\phi(x,y_w) - r_\phi(x,y_l)\big)$$</li>
-<li><b>Optimize the ${T('llm')} against the reward model with ${T('rl')}</b>, while staying close to the SFT model $\pi_{\text{ref}}$:
-$$\max_{\pi_\theta}\ \mathbb{E}_{y\sim\pi_\theta(\cdot\mid x)}\big[r_\phi(x,y)\big] \;-\; \beta\, \mathrm{KL}\big(\pi_\theta(\cdot\mid x)\,\|\,\pi_{\text{ref}}(\cdot\mid x)\big)$$
-Here $\pi_\theta$ is the model being trained (the policy) and $\beta > 0$ sets how strongly it is held near the reference. Classically this is optimized with ${T('ppo')}.</li>
+<li><b>${T('sft')}</b> on a base model. That was the previous chapter.</li>
+<li><b>Train a ${T('rm')}.</b> Sample two responses to a prompt and ask a person which is better. Repeat hundreds of thousands of times. Then train a model that gives any response one number, so that preferred responses score higher.</li>
+<li><b>Improve the ${T('llm')} against the reward model</b> with ${T('rl')}, while keeping it close to the SFT model.</li>
 </ol>
-<p>Why the ${T('kl')} term? The reward model is only an imperfect stand-in for human judgment. Push too hard against it and the ${T('policy')} finds its blind spots
-(${T('reward_hacking')}): longer answers, flattery, confident-sounding nonsense. Staying near the ${T('ref_model')} limits the damage.</p>
+<h3>Stage 2 in detail: learning a score from comparisons</h3>
+<p>The reward model never sees a "correct" score. It only sees pairs with a winner. The standard way to learn from pairs is the ${T('bt')}: the bigger the score gap, the more confident the prediction that the higher one wins.</p>
 </div>
+${formula({
+  say: 'The chance that answer W beats answer L depends only on the gap between their scores. Train the scores so the real winners get a high chance.',
+  tex: html`P(y_w \succ y_l) = \sigma\big(r_\phi(x,y_w) - r_\phi(x,y_l)\big), \qquad \mathcal{L}_{\text{RM}} = -\log P(y_w \succ y_l)`,
+  where: [
+    [html`x`, 'the prompt'],
+    [html`y_w,\ y_l`, 'the response the person preferred (the "winner") and the other one (the "loser")'],
+    [html`r_\phi(x, y)`, 'the reward model: one number for how good response $y$ is. $\\phi$ stands for its parameters'],
+    [html`\sigma(z) = \frac{1}{1+e^{-z}}`, `the ${T('sigmoid')}: squashes any score gap into a probability between 0 and 1`],
+    [html`\succ`, '"is preferred to"'],
+  ],
+})}
 <div id="w-bt"></div>
 <div class="prose">
-<h2>What the KL-regularized optimum looks like</h2>
-<p>The objective above has a closed-form solution. The best possible policy reweights the reference model by the exponentiated reward, where $Z(x)$ is just the normalizing constant
-that makes the probabilities over all responses sum to 1:</p>
-<div class="mathbox">$$\pi^*(y\mid x) = \frac{1}{Z(x)}\,\pi_{\text{ref}}(y\mid x)\,\exp\!\big(r(x,y)/\beta\big)$$</div>
-<p>Large $\beta$: barely move from the reference. Small $\beta$: put everything on the highest-reward answer. Here is a toy with five candidate answers to "What does a duck say?":</p>
+<h3>Stage 3 in detail: reward, with a leash</h3>
+<p>Now the language model is trained to write responses the reward model scores highly. But there is a catch.</p>
+<p>The reward model is only an imperfect stand-in for human judgment. Push too hard and the model finds its blind spots: longer answers, flattery, confident-sounding nonsense. This is ${T('reward_hacking')}.</p>
+<p>The fix is a leash. A penalty grows the further the model drifts from the SFT model it started as, called the ${T('ref_model')}.</p>
 </div>
+${formula({
+  say: 'Maximize the average reward of the model\'s own responses, minus a penalty for drifting away from the reference model.',
+  tex: html`\max_{\pi_\theta}\ \mathbb{E}_{y\sim\pi_\theta(\cdot\mid x)}\big[r_\phi(x,y)\big] \;-\; \beta\, \mathrm{KL}\big(\pi_\theta(\cdot\mid x)\,\|\,\pi_{\text{ref}}(\cdot\mid x)\big)`,
+  where: [
+    [html`\pi_\theta`, `the model being trained. In RL it is called the ${T('policy')}`],
+    [html`\mathbb{E}_{y\sim\pi_\theta}[\dots]`, 'the average over responses $y$ sampled from the model itself'],
+    [html`\pi_{\text{ref}}`, 'the reference model: a frozen copy of the SFT model'],
+    [html`\mathrm{KL}(\dots\|\dots)`, `the ${T('kl')}: a measure of how different two probability distributions are. 0 means identical`],
+    [html`\beta`, 'the length of the leash. Larger means stay closer to the reference'],
+  ],
+})}
+<div class="prose">
+<h2>What the best possible answer looks like</h2>
+<p>That objective has an exact solution. The best policy takes the reference model's probabilities and boosts each response according to its reward.</p>
+</div>
+${formula({
+  say: 'New probability of a response = its old probability × a boost that grows with its reward, then rescaled so everything sums to 1.',
+  tex: html`\pi^*(y\mid x) = \frac{1}{Z(x)}\,\pi_{\text{ref}}(y\mid x)\,\exp\!\big(r(x,y)/\beta\big)`,
+  where: [
+    [html`\pi^*`, 'the best possible policy for this objective'],
+    [html`\exp(r/\beta)`, 'the boost: bigger reward, bigger boost. A small $\\beta$ makes the boost more extreme'],
+    [html`Z(x)`, 'a normalizing constant: whatever number makes the probabilities sum to 1'],
+  ],
+})}
+<p class="lead-in"><b>Try the leash.</b> Five candidate answers to "What does a duck say?". Large β: barely move from the reference. Small β: put everything on the highest-reward answer.</p>
 <div id="w-opt"></div>
 <div class="prose">
-<h2>PPO in one paragraph</h2>
-<p>PPO samples responses from the current policy, scores them with the reward model, and estimates each token's ${T('advantage')} with a learned ${T('value_fn')}.
-It then takes a few gradient steps on the same batch. $\pi_{\text{old}}$ is the policy as it was when the batch was sampled, and $\rho = \pi_\theta/\pi_{\text{old}}$ is each token's ${T('ratio', 'probability ratio')}.
-The clipped objective stops rewarding any change that pushes $\rho$ beyond $[1-\epsilon, 1+\epsilon]$ in the direction the advantage favors: past that point the gradient for that token is zero.
-(The ratio itself can still end up outside the interval; it just gets no further push.)</p>
-<div class="mathbox">$$\mathcal{L}_{\text{PPO}} = -\,\mathbb{E}_t\Big[\min\big(\rho_t A_t,\ \operatorname{clip}(\rho_t, 1-\epsilon, 1+\epsilon)\,A_t\big)\Big]$$</div>
-<p>It works, but it's heavy. During training you hold <b>four</b> large models in memory (policy, reference, reward model, value model; the value model is often comparable in size to the policy
-and is commonly initialized from the reward model), and it's notoriously sensitive to ${T('hyperparam', 'hyperparameters')}.
-Two simplifications took over: ${T('dpo')}, which drops RL entirely, and ${T('grpo')}, which drops the value model (<a href="#/rl">next chapter</a>).</p>
-
-<h2>DPO: preference learning without RL</h2>
-<p>DPO (2023) inverts the optimal-policy formula. If $\pi^*$ is optimal for reward $r$, then $r(x,y) = \beta \log \frac{\pi^*(y|x)}{\pi_{\text{ref}}(y|x)} + \beta\log Z(x)$.
-Plug that into the Bradley–Terry loss. $Z$ cancels in the difference, leaving a loss on the policy itself:</p>
-<div class="mathbox">$$\mathcal{L}_{\text{DPO}} = -\log\sigma\Big(\beta \log\frac{\pi_\theta(y_w\mid x)}{\pi_{\text{ref}}(y_w\mid x)} \;-\; \beta\log\frac{\pi_\theta(y_l\mid x)}{\pi_{\text{ref}}(y_l\mid x)}\Big)$$</div>
-<p>No reward model, no sampling, no value network: just a classification-style loss on a fixed dataset of (prompt, chosen, rejected) triples. The policy's own log-probability ratio acts as an
-"implicit reward". Below, DPO runs live in your browser on the five-answer toy, using three preference pairs:</p>
+<h2>How stage 3 is actually optimized: PPO</h2>
+<p>Classically the objective is optimized with ${T('ppo')}. In outline:</p>
+<ol class="flow-steps">
+<li>Sample responses from the current policy.</li>
+<li>Score them with the reward model.</li>
+<li>For each token, estimate its ${T('advantage')}: did things go better or worse than expected from here? The "expected" part comes from a separately trained ${T('value_fn')}.</li>
+<li>Take a few gradient steps that make good tokens more likely and bad tokens less likely, but stop pushing any token whose probability has already moved far enough. That limit is the "clip".</li>
+</ol>
+<p><b>It works, but it's heavy.</b> During training you hold <b>four</b> large models in memory: policy, reference, reward model and value model. The value model is often comparable in size to the policy and is commonly initialized from the reward model. PPO is also notoriously sensitive to ${T('hyperparam', 'hyperparameters')}.</p>
+<p>Two simplifications took over:</p>
+<ul>
+<li><b>DPO</b> drops RL entirely (below).</li>
+<li><b>${T('grpo')}</b> drops the value model (<a href="#/rl">next chapter</a>).</li>
+</ul>
 </div>
+${aside('The math', 'PPO\'s clipped objective', `${formula({
+  say: 'Reward each token in proportion to its advantage times how much more likely it has become, but stop giving credit once that change passes a limit.',
+  tex: html`\mathcal{L}_{\text{PPO}} = -\,\mathbb{E}_t\Big[\min\big(\rho_t A_t,\ \operatorname{clip}(\rho_t, 1-\epsilon, 1+\epsilon)\,A_t\big)\Big]`,
+  where: [
+    [html`\rho_t = \pi_\theta / \pi_{\text{old}}`, `the ${T('ratio', 'probability ratio')}: how much more (or less) likely the updated model makes this token than $\\pi_{\\text{old}}$, the policy as it was when the batch was sampled`],
+    [html`A_t`, 'the advantage of token <i>t</i>: positive if things went better than expected'],
+    [html`\operatorname{clip}(\rho, 1-\epsilon, 1+\epsilon)`, 'the ratio forced into the range $[1-\\epsilon,\\ 1+\\epsilon]$'],
+    [html`\min(\dots)`, 'take the more pessimistic of the two versions'],
+  ],
+  note: 'Once $\\rho$ moves beyond the interval in the direction the advantage favors, the gradient for that token is zero. (The ratio itself can still end up outside the interval; it just gets no further push.)',
+})}`)}
+<div class="prose">
+<h2>DPO: preference learning without RL</h2>
+<p>DPO (2023) starts from a neat observation. The "best possible answer" formula above links rewards and policies. So you can run it backwards: any policy implies a reward.</p>
+<p>That means the reward model is unnecessary. Train the policy directly on the comparison data, using how much it has moved from the reference as the score.</p>
+</div>
+${formula({
+  say: 'Make the model raise the probability of the preferred answer, relative to the reference model, by more than it raises the rejected one.',
+  tex: html`\mathcal{L}_{\text{DPO}} = -\log\sigma\Big(\beta \log\frac{\pi_\theta(y_w\mid x)}{\pi_{\text{ref}}(y_w\mid x)} \;-\; \beta\log\frac{\pi_\theta(y_l\mid x)}{\pi_{\text{ref}}(y_l\mid x)}\Big)`,
+  where: [
+    [html`\log\frac{\pi_\theta(y\mid x)}{\pi_{\text{ref}}(y\mid x)}`, 'how much more likely the model now makes response $y$ than the reference did. This plays the role of the reward ("implicit reward")'],
+    [html`y_w,\ y_l`, 'the preferred and the rejected response'],
+    [html`\sigma,\ \beta`, 'the same sigmoid and leash strength as before'],
+  ],
+  note: 'It is the Bradley–Terry loss from stage 2, with the implicit reward plugged in.',
+})}
+<div class="prose">
+<p><b>What you no longer need:</b> a reward model, sampling, a value network. It is a classification-style loss on a fixed dataset of (prompt, chosen, rejected) triples.</p>
+</div>
+<p class="lead-in"><b>Run DPO in your browser</b> on the five-answer toy, with three preference pairs.</p>
 <div id="w-dpo"></div>
-${callout('modern', 'In production · 2026', `Preference optimization is still used for style, helpfulness and safety, but rarely alone. Typical modern stacks: SFT → preference tuning (DPO or online variants, often with
-AI-generated labels via ${T('rlaif')} / ${T('constitutional')}) → large-scale ${T('rlvr')} for reasoning → ${T('agentic_rl')} → a general RL pass using ${T('rubric', 'rubric rewards')}
-and ${T('grm', 'generative reward models')}: LLM judges that write a critique before scoring. DeepSeek-V4, for example, trains its judge with RL as well.`)}
+${aside('The math', 'Where the DPO loss comes from', `<p>Take the optimal-policy formula and solve it for the reward:</p>
+<p>$$r(x,y) = \\beta \\log \\frac{\\pi^*(y\\mid x)}{\\pi_{\\text{ref}}(y\\mid x)} + \\beta\\log Z(x)$$</p>
+<p>Plug that into the Bradley–Terry loss. The loss only uses the <i>difference</i> of two rewards for the same prompt, so the $Z(x)$ terms cancel. What is left is a loss on the policy itself: the formula above.</p>`)}
+${aside('In production · 2026', 'Where preference tuning sits today', `<p>Preference optimization is still used for style, helpfulness and safety, but rarely alone. A typical modern stack:</p>
+<ol>
+<li>SFT</li>
+<li>preference tuning (DPO or online variants, often with AI-generated labels via ${T('rlaif')} / ${T('constitutional')})</li>
+<li>large-scale ${T('rlvr')} for reasoning</li>
+<li>${T('agentic_rl')}</li>
+<li>a general RL pass using ${T('rubric', 'rubric rewards')} and ${T('grm', 'generative reward models')}: LLM judges that write a critique before scoring</li>
+</ol>
+<p>DeepSeek-V4, for example, trains its judge with RL as well.</p>`)}
+${recap([
+  'When there is no single right answer, comparisons ("A is better than B") can still train a model.',
+  'RLHF: learn a reward model from comparisons, then optimize the language model against it.',
+  'A KL leash to a reference model limits reward hacking.',
+  'DPO skips the reward model and RL: one loss on (prompt, chosen, rejected) triples.',
+], `preferences are fuzzy. When a program can <i>check</i> the answer, something stronger is possible: <a href="#/rl">RL with verifiable rewards</a>.`)}
 ${deeper([
   ['RLHF Book', 'https://rlhfbook.com/', 'Nathan Lambert: the reference text on RLHF, reward models, DPO and RLVR (free online)'],
   ['Training language models to follow instructions (InstructGPT)', 'https://arxiv.org/abs/2203.02155', 'Ouyang et al. 2022'],

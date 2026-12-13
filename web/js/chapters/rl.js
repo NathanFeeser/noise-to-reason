@@ -1,5 +1,5 @@
 import { T } from '../glossary.js';
-import { html, h, callout, deeper, codeRef, widget, lineChart, smooth, esc, slider, select } from '../ui.js';
+import { html, h, callout, deeper, codeRef, widget, lineChart, smooth, esc, slider, select, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { get, post, hasModel, checkpoints, latest } from '../api.js';
 
 const pct = (x) => `${Math.round(100 * x)}%`;
@@ -9,100 +9,159 @@ export default {
     root.innerHTML = html`
 <div class="kicker">Chapter 12 · Part III</div>
 <h1>RL with verifiable rewards: GRPO</h1>
-<p class="lede">After ${T('sft')} our model writes answers in the right format, but on three-number sums it's right only about half the time with ${T('greedy')}
-(and about 1 time in 5 when sampled at ${T('temperature')} 0.8). We won't show it more examples. We'll let it <b>try</b>, check its answers with a program,
-and reinforce whatever worked. This is the core recipe behind today's ${T('reasoning_model', 'reasoning models')}, at a scale you can watch, and it comes with
-a lesson every lab has learned the hard way: <b>the model optimizes exactly what you check, not what you meant.</b></p>
+<p class="lede">After ${T('sft')} our model answers in the right format, but on three-number sums it's right only about half the time. We won't show it more examples. We'll let it <b>try</b>, check its answers with a program, and reinforce whatever worked.</p>
+${roadmap('rl')}
+${tldr([
+  `${T('rl')} trains on the model's <i>own</i> attempts: sample answers, score them, make the good ones more likely.`,
+  'Here the score comes from a program that checks the answer, so nobody has to label anything.',
+  `${T('grpo')} samples a group of answers per question and rewards each one for beating its siblings.`,
+  'It works: accuracy rises a lot. It also backfires in an instructive way.',
+  '<b>The lesson:</b> the model optimizes exactly what you check, not what you meant.',
+])}
 <div class="prose">
+<p>The starting point, precisely: with ${T('greedy')} the SFT model gets about half of the three-number sums right. Sampled at ${T('temperature')} 0.8 it gets about 1 in 5. This is the core recipe behind today's ${T('reasoning_model', 'reasoning models')}, at a scale you can watch.</p>
 <h2>From imitation to trial and error</h2>
-<p>In ${T('rl')} the model is a ${T('policy')} $\pi_\theta$. Given a prompt $x$ it samples a response $y$ (a ${T('rollout')}), receives a scalar ${T('reward')} $R(x,y)$, and is updated to make high-reward responses more likely.
-The goal is to maximize the expected reward $J(\theta) = \mathbb{E}_{y\sim\pi_\theta}[R(x,y)]$, and the fundamental tool is the ${T('policy_gradient')}:</p>
-<div class="mathbox">$$\nabla_\theta J = \mathbb{E}_{y\sim\pi_\theta}\Big[\,A(x,y)\ \nabla_\theta \log \pi_\theta(y\mid x)\Big], \qquad \log\pi_\theta(y\mid x) = \sum_t \log \pi_\theta(y_t \mid x, y_{\lt t})$$</div>
-<p>Read it as: <i>push up the log-probability of every token in a response, in proportion to how much better than expected that response did.</i>
-The ${T('advantage')} $A = R - b$ subtracts a ${T('baseline')} $b$, so "fine, as usual" gets no push and only surprises teach. Compare SFT: there the gradient was $\nabla \log \pi(y^{\text{demo}})$
-with weight 1 on a <i>given</i> answer. RL uses the model's <i>own</i> answers, weighted by outcome.</p>
+<p>RL has its own vocabulary. Here is the whole loop with the terms in place:</p>
+<ol class="flow-steps">
+<li>The model is called the ${T('policy')}.</li>
+<li>Given a prompt, it samples a response. One sampled response is a ${T('rollout')}.</li>
+<li>The response gets a number, the ${T('reward')}. Higher is better.</li>
+<li>The policy is updated so that high-reward responses become more likely.</li>
+</ol>
+<p>The basic tool for step 4 is the ${T('policy_gradient')}.</p>
+</div>
+${formula({
+  say: 'Push up the probability of every token in a response, in proportion to how much better than expected that response did.',
+  tex: html`\nabla_\theta J = \mathbb{E}_{y\sim\pi_\theta}\Big[\,A(x,y)\ \nabla_\theta \log \pi_\theta(y\mid x)\Big]`,
+  where: [
+    [html`J`, 'the goal: the average reward the policy earns. We want it as high as possible'],
+    [html`\nabla_\theta J`, 'the direction to move the parameters to raise that average'],
+    [html`\mathbb{E}_{y\sim\pi_\theta}[\dots]`, 'the average over responses $y$ sampled from the policy itself'],
+    [html`\log \pi_\theta(y\mid x)`, 'the log-probability of the whole response: the sum of the log-probabilities of its tokens'],
+    [html`A(x,y)`, `the ${T('advantage')}: reward minus a ${T('baseline')} (what was expected)`],
+  ],
+})}
+<div class="prose">
+<p><b>Why subtract a baseline?</b> So that "fine, as usual" gets no push. Only surprises teach.</p>
+<p><b>Compare with SFT.</b> There, the gradient raised the probability of a <i>given</i> answer, always with weight 1. RL uses the model's <i>own</i> answers, weighted by how they turned out.</p>
 
 <h2>Verifiable rewards</h2>
-<p>Where does $R$ come from? In ${T('rlhf')} it came from a learned reward model, which can be gamed. In ${T('rlvr')} it comes from a program that checks correctness:
-unit tests for code, exact match for math, a schema validator for tool calls. Ours is a few lines, and it only looks at the number after the last "=":</p>
+<p>Where does the reward come from?</p>
+<ul>
+<li>In ${T('rlhf')} it came from a learned reward model, which can be gamed.</li>
+<li>In ${T('rlvr')} it comes from a program that checks correctness: unit tests for code, exact match for math, a schema validator for tool calls.</li>
+</ul>
+<p>Ours is a few lines. Read it closely: it only looks at the number after the last "=".</p>
 </div>
-<pre><code># llm/data.py
-def parse_answer(text):
-    """Verifier: the integer after the LAST '=' is the final answer."""
-    if "=" not in text: return None
-    tail = text.rsplit("=", 1)[1].strip().rstrip(".").strip()
-    num = ""
-    for ch in tail:
-        if ch.isdigit(): num += ch
-        else: break
-    return int(num) if num else None
-
-reward = 1.0 if parse_answer(response) == a + b + c else 0.0</code></pre>
+${src('llm/data.py', 'parse_answer', { open: true, note: 'The verifier. Reward is 1 if this number equals the true sum, otherwise 0.' })}
 <div class="prose">
-<p>Keep that last sentence in mind. The model's answers look like <code>27 + 18 + 36 = 81.</code>: they restate the problem, then give the total.
-The reward checks the total and ignores the restated equation. We'll see what that does.</p>
+<p><b>Keep that in mind.</b> The model's answers look like <code>27 + 18 + 36 = 81.</code> They restate the problem, then give the total. The reward checks the total and ignores the restated equation. We'll see what that does.</p>
+
 <h2>GRPO: let the group be the baseline</h2>
-<p>${T('ppo')} trains a separate value network to estimate the baseline. It is usually comparable in size to the policy (InstructGPT initialized it from the reward model),
-so it roughly doubles memory and compute. ${T('grpo')} (DeepSeekMath, 2024; popularized by DeepSeek-R1, 2025) throws it away.
-For each prompt, sample a <b>group</b> of $G$ responses and use the group's own statistics:</p>
-<div class="mathbox">$$A_i = \frac{R_i - \operatorname{mean}(R_1,\dots,R_G)}{\operatorname{std}(R_1,\dots,R_G) + \varepsilon}$$</div>
-<p>If 3 of 8 answers are right, the right ones get $A \approx +1.2$ and the wrong ones $A \approx -0.7$ (our code uses the sample standard deviation, dividing by $G-1$).
-If all 8 are right, or all 8 wrong, every advantage is <b>zero</b> and the prompt teaches nothing. RL can only learn on problems at the edge of the model's ability.
-Each token then gets a PPO-style clipped update:</p>
-<div class="mathbox">$$\mathcal{L} = -\frac{1}{\sum_i |y_i|}\sum_{i=1}^{G}\sum_{t=1}^{|y_i|} \min\Big(\rho_{i,t}A_i,\ \operatorname{clip}(\rho_{i,t},\,1-\epsilon_{\text{lo}},\,1+\epsilon_{\text{hi}})\,A_i\Big), \qquad \rho_{i,t} = \frac{\pi_\theta(y_{i,t}\mid\cdot)}{\pi_{\text{old}}(y_{i,t}\mid\cdot)}$$</div>
-<p>$\pi_{\text{old}}$ is the policy that generated this batch of rollouts, frozen while we take a few gradient steps on it; $\rho$ is the ${T('ratio')}, how much more (or less)
-likely the updated model makes each sampled token. The clip stops rewarding changes once $\rho$ leaves $[1-\epsilon_{\text{lo}}, 1+\epsilon_{\text{hi}}]$ in the helpful direction
-(the gradient becomes zero there), so one batch can't drag the policy too far. Both $\pi_\theta$ and $\pi_{\text{old}}$ are evaluated at the sampling temperature, so $\pi_{\text{old}}$
-really is the distribution the rollouts came from.</p>
-<p>Our implementation follows the 2025 consensus fixes from ${T('dapo')}: average over all tokens in the batch (not per response), asymmetric "clip-higher"
-($\epsilon_{\text{lo}}=0.2$, $\epsilon_{\text{hi}}=0.28$) so unlikely-but-good tokens can grow faster, and no ${T('kl')} penalty. We still measure KL to the SFT model so you can see the drift.
-Each step: 16 problems × 8 samples = 128 rollouts at temperature 0.8, then 2 gradient passes.</p>
+<p>The advantage needs a baseline: what reward was "expected"? ${T('ppo')} trains a separate value network to estimate it. That network is usually comparable in size to the policy (InstructGPT initialized it from the reward model), so it roughly doubles memory and compute.</p>
+<p>GRPO (DeepSeekMath, 2024; popularized by DeepSeek-R1, 2025) throws it away. For each prompt it samples a <b>group</b> of responses and compares them with each other.</p>
+</div>
+${formula({
+  say: 'A response\'s advantage is its reward minus the group\'s average reward, divided by how spread out the group\'s rewards are.',
+  tex: html`A_i = \frac{R_i - \operatorname{mean}(R_1,\dots,R_G)}{\operatorname{std}(R_1,\dots,R_G) + \varepsilon}`,
+  where: [
+    [html`G`, 'the group size: how many responses we sample for one prompt. Ours is 8'],
+    [html`R_i`, 'the reward of response number <i>i</i>: 1 if its final number is right, otherwise 0'],
+    [html`\operatorname{mean},\ \operatorname{std}`, 'the average and the standard deviation of the 8 rewards (our code uses the sample standard deviation, dividing by $G-1$)'],
+    [html`\varepsilon`, 'a tiny number that avoids dividing by zero'],
+  ],
+  code: ['llm/pipeline.py', 'Run.rl', { from: 'r = torch.tensor([1.0 if', to: 'adv = (r - r.mean())' }],
+})}
+<div class="prose">
+<p>Two worked cases:</p>
+<ul>
+<li><b>3 of 8 right.</b> The right ones get about +1.2, the wrong ones about −0.7.</li>
+<li><b>All 8 right, or all 8 wrong.</b> Every advantage is <b>zero</b>. The prompt teaches nothing.</li>
+</ul>
+<p>The second case matters. RL can only learn from problems at the edge of the model's ability.</p>
+</div>
+<p class="lead-in"><b>Look inside real groups</b> from our run: one prompt, 8 sampled answers, their rewards and advantages.</p>
+<div id="w-groups"></div>
+<div class="prose">
+<h3>The update: push, but not too far</h3>
+<p>Each batch of rollouts is used for a couple of gradient steps. Every token of a response with positive advantage is pushed up; every token of one with negative advantage is pushed down.</p>
+<p>There is one safeguard, borrowed from PPO. Once a token's probability has already changed enough in the helpful direction, it gets no more push. This "clip" stops one batch from dragging the policy too far.</p>
+</div>
+${src('llm/pipeline.py', 'Run.rl', { open: true, from: 'lp = self._token_logprobs(policy', to: 'loss = (loss_tok * M).sum()', note: '<code>ratio</code> is how much more likely each sampled token has become. <code>surr2</code> is the clipped version. The loss takes the more cautious of the two.' })}
+${aside('The math', 'The clipped GRPO objective', `${formula({
+  say: 'For every token of every response: advantage × how much more likely the token has become, with that change capped. Average over all tokens.',
+  tex: html`\mathcal{L} = -\frac{1}{\sum_i |y_i|}\sum_{i=1}^{G}\sum_{t=1}^{|y_i|} \min\Big(\rho_{i,t}A_i,\ \operatorname{clip}(\rho_{i,t},\,1-\epsilon_{\text{lo}},\,1+\epsilon_{\text{hi}})\,A_i\Big)`,
+  where: [
+    [html`\rho_{i,t} = \frac{\pi_\theta(y_{i,t}\mid\cdot)}{\pi_{\text{old}}(y_{i,t}\mid\cdot)}`, `the ${T('ratio')}: how much more (or less) likely the updated model makes token <i>t</i> of response <i>i</i>. In the code: <code>ratio</code>`],
+    [html`\pi_{\text{old}}`, 'the policy that generated this batch of rollouts, frozen while we take a few gradient steps on it'],
+    [html`A_i`, 'the group-relative advantage of response <i>i</i>, from the formula above'],
+    [html`\operatorname{clip}(\dots)`, 'the ratio forced into $[1-\\epsilon_{\\text{lo}},\\ 1+\\epsilon_{\\text{hi}}]$. Ours: $\\epsilon_{\\text{lo}}=0.2$, $\\epsilon_{\\text{hi}}=0.28$'],
+    [html`|y_i|`, 'the number of tokens in response <i>i</i>'],
+  ],
+  note: 'Once $\\rho$ leaves the interval in the helpful direction, the gradient becomes zero there. Both $\\pi_\\theta$ and $\\pi_{\\text{old}}$ are evaluated at the sampling temperature, so $\\pi_{\\text{old}}$ really is the distribution the rollouts came from.',
+})}`)}
+${aside('Detail', 'The exact settings of our run', `<p>Each step: 16 problems × 8 samples = 128 rollouts at temperature 0.8, then 2 gradient passes.</p>
+<p>Our implementation follows the 2025 consensus fixes from ${T('dapo')}:</p>
+<ul>
+<li>average over all tokens in the batch, not per response</li>
+<li>asymmetric "clip-higher" ($\\epsilon_{\\text{lo}}=0.2$, $\\epsilon_{\\text{hi}}=0.28$), so unlikely-but-good tokens can grow faster</li>
+<li>no ${T('kl')} penalty. We still measure KL to the SFT model so you can see the drift.</li>
+</ul>`)}
+<div class="prose">
+<h2>Our run</h2>
+<p>Four curves. The two on top are the story of this chapter: the reward, and the thing the reward doesn't check.</p>
 </div>
 <div id="w-curves"></div>
-<div id="w-groups"></div>
+<p class="lead-in"><b>Follow three fixed prompts</b> through training, then sample the before-and-after models yourself.</p>
 <div id="w-tracked"></div>
 <div id="w-live"></div>
 <div class="prose">
 <h2>What did RL actually change?</h2>
 <p id="rl-summary">Two things, and only one of them is what we wanted.</p>
+<h3>1. The final number got much more reliable</h3>
+<p>Before RL, most wrong answers came from miscopying one of the numbers (often off by 10) and then adding the miscopied numbers correctly. GRPO pushed probability onto responses whose <i>final total</i> matched the true sum.</p>
+<h3>2. The written equation stopped meaning anything</h3>
+<p>The reward only reads the number after the last "=". Nothing penalizes a restated equation that is wrong.</p>
+<p>So after RL the model often writes things like <code>45 + 29 + 17 = 101.</code> for the question 45 + 39 + 17. The total is right, because it's computed from the <i>question</i>. But the equation on the page doesn't add up.</p>
+<p>The "Work is valid" curve measures exactly this: the fraction of answers that copy the question correctly <i>and</i> whose every "=" is true.</p>
+</div>
+${src('llm/data.py', 'work_is_valid', { note: 'The check the reward does <i>not</i> make. We only measure it.' })}
+<div class="prose">
+<h2>The lesson: reward hacking</h2>
+<p>This is ${T('reward_hacking')} in miniature. It is the same failure frontier labs fight at scale.</p>
+<p>A ${T('cot', 'chain of thought')} (CoT) that <i>looks</i> like reasoning but isn't what actually produced the answer is called <b>unfaithful</b>. The fix is never "trust the model". It is one of:</p>
 <ul>
-<li><b>The final number got much more reliable.</b> Before RL, most wrong answers came from miscopying an operand (often off by 10) and then adding the miscopied numbers correctly.
-GRPO pushed probability onto responses whose <i>final total</i> matched the true sum.</li>
-<li><b>The written equation stopped meaning anything.</b> Because the reward only reads the number after the last "=", nothing penalizes a restated equation that is wrong.
-After RL the model often writes things like <code>45 + 29 + 17 = 101.</code> for the question 45 + 39 + 17: the total is right (it's computed from the <i>question</i>),
-but the equation on the page doesn't add up. The "Work is valid" curve above measures exactly this: the fraction of answers that copy the question correctly <i>and</i> whose every "=" is true.</li>
+<li>check more of what you care about (here: also verify the restated equation), or</li>
+<li>reward the process, not only the outcome.</li>
 </ul>
-<p>This is ${T('reward_hacking')} in miniature, and it is the same failure frontier labs fight at scale: a ${T('cot', 'chain of thought')} (CoT) that <i>looks</i> like reasoning
-but isn't what actually produced the answer is called <b>unfaithful</b>. The fix is never "trust the model"; it is to check more of what you care about
-(here, also verify the restated equation) or to reward the process, not only the outcome.</p>
-<p>It also matches a 2025 finding at much larger scale: RLVR mostly improves ${T('pass_at_k', 'pass@1')} by <b>sharpening</b> behavior the base model already has,
-rather than teaching new abilities, and can even shrink the set of problems solvable with many tries (Yue et al. 2025).</p>
-<p>Our SFT data sometimes "showed the work" (<code>27 + 18 + 36 = 45 + 36 = 81.</code>). For this tiny model the step-by-step path wasn't more reliable, and the reward
-doesn't care how the answer is reached, so RL let it die out. DeepSeek-R1-Zero (RL applied directly to a base model, with no SFT first) went the other way: longer CoTs <i>did</i> raise accuracy,
-so responses grew longer and "aha moments" of self-correction appeared without being demonstrated. Later work found such self-reflection was already latent in base models,
-and attributed part of the length growth to a bias in GRPO's loss (Liu et al. 2025, the ${T('drgrpo')} paper). Either way, RL finds whatever strategy the reward pays for, given what the model can already do.</p>
-<h2>The GRPO family (2025–2026)</h2>
-<table class="t">
+</div>
+${callout('warn', 'Try fixing it', `In <code>llm/pipeline.py</code> (inside <code>Run.rl()</code>), change the reward to also require valid work:
+<code>1.0 if D.parse_answer(t) == ans and D.work_is_valid(t, q) else 0.0</code>, then rerun only the RL stage with <code>python -m llm.pipeline --stage rl</code>.
+Does the "work is valid" curve go up now? Does accuracy still improve?<br><br>You can also try breaking it in the <a href="#/lab">Training Lab</a>. With a group size of 2,
+most groups are all-right or all-wrong, so the advantage is zero and nothing is learned. With a learning rate 10× higher the KL explodes and accuracy collapses.`)}
+${aside('Research', 'Does RL teach new skills, or sharpen old ones?', `<p>Our result matches a 2025 finding at much larger scale: RLVR mostly improves ${T('pass_at_k', 'pass@1')} by <b>sharpening</b> behavior the base model already has, rather than teaching new abilities. It can even shrink the set of problems solvable with many tries (Yue et al. 2025).</p>
+<p><b>What happened to "showing the work"?</b> Our SFT data sometimes showed the work (<code>27 + 18 + 36 = 45 + 36 = 81.</code>). For this tiny model the step-by-step path wasn't more reliable, and the reward doesn't care how the answer is reached, so RL let it die out.</p>
+<p>DeepSeek-R1-Zero (RL applied directly to a base model, with no SFT first) went the other way: longer CoTs <i>did</i> raise accuracy, so responses grew longer and "aha moments" of self-correction appeared without being demonstrated. Later work found such self-reflection was already latent in base models, and attributed part of the length growth to a bias in GRPO's loss (Liu et al. 2025, the ${T('drgrpo')} paper).</p>
+<p>Either way, RL finds whatever strategy the reward pays for, given what the model can already do.</p>`)}
+${aside('In production · 2026', 'The GRPO family, and RL beyond math', `<table class="t">
 <tr><th>variant</th><th>what it changes</th><th>why</th></tr>
 <tr><td>${T('drgrpo')}</td><td>drops per-response length normalization and std scaling</td><td>both bias updates, e.g. long wrong answers get penalized less per token</td></tr>
 <tr><td>${T('dapo')}</td><td>clip-higher, dynamic sampling (skip all-same groups), token-level loss, overlong penalties</td><td>stability and efficiency in long-CoT RL</td></tr>
 <tr><td>${T('gspo')}</td><td>importance ratio and clipping per <i>sequence</i>, not per token</td><td>less noise; much more stable for ${T('moe')} models (used for Qwen3)</td></tr>
 <tr><td>${T('cispo')}</td><td>clips the importance weight but keeps every token's gradient</td><td>rare "fork" tokens (like "Wait,") still learn (MiniMax-M1)</td></tr>
 </table>
-<h2>Beyond math</h2>
-<ul>
-<li><b>Code:</b> reward = unit tests pass. <b>Agents:</b> ${T('agentic_rl')} in sandboxes with tools, rewarded on task completion (GLM-5 runs reasoning RL → agentic RL → general RL; Kimi trains parallel sub-agents).</li>
-<li><b>Fuzzy tasks:</b> ${T('rubric', 'rubric rewards')} and ${T('grm', 'generative reward models')} extend RL to writing, advice and analysis.</li>
-<li><b>Merging specialists:</b> DeepSeek-V4 trains separate expert models with SFT + GRPO, then merges them into one with ${T('opd')}.</li>
-<li><b>Reward hacking never goes away.</b> You just watched a 800k-parameter model do it in 200 steps. Large models learn to special-case unit tests, or to print the answer format without doing the work.
-Verifiers have to check what you actually care about, and be adversarially robust.</li>
-</ul>
-</div>
-${callout('warn', 'Try fixing it', `In <code>llm/pipeline.py</code> (inside <code>Run.rl()</code>), change the reward to also require valid work:
-<code>1.0 if D.parse_answer(t) == ans and D.work_is_valid(t, q) else 0.0</code>, then rerun only the RL stage with <code>python -m llm.pipeline --stage rl</code>.
-Does the "work is valid" curve go up now? Does accuracy still improve? You can also try breaking it in the <a href="#/lab">Training Lab</a>: with a group size of 2,
-most groups are all-right or all-wrong, so the advantage is zero and nothing is learned; with a learning rate 10× higher the KL explodes and accuracy collapses.`)}
-${codeRef('llm/pipeline.py: Run.rl(), Run._token_logprobs() · llm/infer.py: sample_batch() · llm/data.py: parse_answer(), work_is_valid()')}
+<p><b>Code:</b> reward = unit tests pass.</p>
+<p><b>Agents:</b> ${T('agentic_rl')} in sandboxes with tools, rewarded on task completion (GLM-5 runs reasoning RL → agentic RL → general RL; Kimi trains parallel sub-agents).</p>
+<p><b>Fuzzy tasks:</b> ${T('rubric', 'rubric rewards')} and ${T('grm', 'generative reward models')} extend RL to writing, advice and analysis.</p>
+<p><b>Merging specialists:</b> DeepSeek-V4 trains separate expert models with SFT + GRPO, then merges them into one with ${T('opd')}.</p>
+<p><b>Reward hacking never goes away.</b> You just watched a 800k-parameter model do it in 200 steps. Large models learn to special-case unit tests, or to print the answer format without doing the work. Verifiers have to check what you actually care about, and be adversarially robust.</p>`)}
+${recap([
+  'RL learns from the model\'s own sampled answers, weighted by reward.',
+  'A verifiable reward is a program that checks the answer. No labels needed.',
+  'GRPO\'s baseline is the group: you are rewarded for beating your siblings. Groups that are all right or all wrong teach nothing.',
+  'The model optimizes exactly what the reward checks. Ours checked only the final number, so the written work became meaningless.',
+], `training is finished. <a href="#/inference">Inference & serving</a> covers what it takes to run a model for real users.`)}
+${src('llm/pipeline.py', 'Run.rl', { note: 'The whole GRPO stage, about 100 lines: rollouts, advantages, clipped updates, and all the measurements plotted above.' })}
 ${deeper([
   ['DeepSeekMath (introduces GRPO)', 'https://arxiv.org/abs/2402.03300', 'Shao et al. 2024'],
   ['DeepSeek-R1', 'https://arxiv.org/abs/2501.12948', 'RL alone (R1-Zero) produces long chain-of-thought reasoning'],
