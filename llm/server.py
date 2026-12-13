@@ -11,8 +11,9 @@ rate limit. Request sizes are capped in both modes.
 
 from __future__ import annotations
 
-import ast
 import copy
+import html
+import json
 import os
 import re
 import threading
@@ -22,13 +23,14 @@ from pathlib import Path
 
 import torch
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import data as D
 from .infer import filter_logits, generate
 from .pipeline import RUNS, Run
+from .source import source_index
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -697,40 +699,104 @@ def train_events(since: int = 0):
 
 
 # ------------------------------------------------------------------ static site
+# Every page of the guide has a real address (/attention, /glossary/kv_cache). For each one the server sends
+# web/index.html with that page's own <head> tags and its text already in place, so search engines and link
+# previews see real content without running JavaScript. The text comes from web/prerender.json, which
+# `node scripts/prerender.mjs` builds from the same chapter modules the browser runs.
+SITE_URL = os.environ.get("ATLAS_SITE_URL", "https://noisetoreason.com").rstrip("/")
+_site_cache: dict = {"mtime": None, "data": None}
+
+
+def site_data() -> dict | None:
+    f = WEB / "prerender.json"
+    if not f.exists():
+        return None
+    m = f.stat().st_mtime
+    if _site_cache["mtime"] != m:
+        _site_cache.update(mtime=m, data=json.loads(f.read_text()))
+    return _site_cache["data"]
+
+
+def page_ids() -> list[str]:
+    d = site_data()
+    if d:
+        return d["order"]
+    return sorted(p.stem for p in (WEB / "js" / "chapters").glob("*.js"))  # not pre-rendered yet: still route the pages
+
+
+def render_page(pid: str, rest: str = "") -> HTMLResponse:
+    shell = (WEB / "index.html").read_text()
+    d = site_data()
+    if not d or pid not in d["pages"]:
+        return HTMLResponse(shell)
+    pg, name = d["pages"][pid], d["site"]["name"]
+    title = f"{name}: {pg['seo']}" if pid == "welcome" else f"{pg['seo']} | {name}"
+    desc, canon = pg["desc"], SITE_URL + pg["path"]
+    term = d["glossary"].get(rest) if pid == "glossary" else None
+    if term:  # /glossary/kv_cache: same page, scrolled to the term; say so in the title
+        full = term["full"] if term["full"].lower() != term["short"].lower() else ""
+        title = f"What is {term['short']}{f' ({full})' if full else ''}? | {name} glossary"
+        desc = term["def"]
+    e = html.escape
+    ld = [{"@context": "https://schema.org", "@type": "LearningResource", "name": pg["seo"], "description": pg["desc"], "url": canon,
+           "inLanguage": "en", "isAccessibleForFree": True, "learningResourceType": "interactive tutorial",
+           "isPartOf": {"@type": "Course", "name": name, "url": SITE_URL + "/",
+                        "description": d["pages"]["welcome"]["desc"], "provider": {"@type": "Organization", "name": name, "url": SITE_URL + "/"}}}]
+    if pid != "welcome":
+        ld.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": name, "item": SITE_URL + "/"},
+            {"@type": "ListItem", "position": 2, "name": pg["title"], "item": canon}]})
+    image = f"{SITE_URL}/img/og.jpg" if (WEB / "img" / "og.jpg").exists() else None
+    head = "\n  ".join(filter(None, [
+        f'<meta property="og:site_name" content="{e(name)}" />', '<meta property="og:type" content="article" />',
+        f'<meta property="og:title" content="{e(title)}" />', f'<meta property="og:description" content="{e(desc)}" />',
+        f'<meta property="og:url" content="{e(canon)}" />',
+        image and f'<meta property="og:image" content="{image}" />\n  <meta property="og:image:width" content="1200" />\n  <meta property="og:image:height" content="630" />',
+        f'<meta name="twitter:card" content="{"summary_large_image" if image else "summary"}" />',
+        f'<script type="application/ld+json">{json.dumps(ld).replace("</", "<\\/")}</script>']))
+    out = re.sub(r"<title>.*?</title>", lambda _: f"<title>{e(title)}</title>", shell, count=1, flags=re.S)
+    out = re.sub(r'(<meta name="description" content=")[^"]*', lambda m: m.group(1) + e(desc), out, count=1)
+    out = re.sub(r'(<link rel="canonical" href=")[^"]*', lambda m: m.group(1) + e(canon), out, count=1)
+    out = out.replace("<!--head-->", head, 1).replace("<!--page-->", pg["html"], 1)
+    return HTMLResponse(out)
+
+
 @app.get("/")
 def index():
-    return FileResponse(WEB / "index.html")
+    return render_page("welcome")
+
+
+def _page_route(pid: str):
+    def page(rest: str = ""):
+        return render_page(pid, rest)
+    return page
+
+
+for _pid in page_ids():
+    if _pid != "welcome":
+        app.add_api_route(f"/{_pid}", _page_route(_pid), methods=["GET"], include_in_schema=False)
+        app.add_api_route(f"/{_pid}/{{rest:path}}", _page_route(_pid), methods=["GET"], include_in_schema=False)
+
+
+@app.get("/robots.txt")
+def robots():
+    return PlainTextResponse(f"User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: {SITE_URL}/sitemap.xml\n")
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    d = site_data()
+    paths = [d["pages"][i]["path"] for i in d["order"]] if d else ["/"]
+    urls = "".join(f"  <url><loc>{SITE_URL}{p}</loc></url>\n" for p in paths)
+    return Response(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n',
+                    media_type="application/xml")
 
 
 
 # ------------------------------------------------------------------ the guide's own source code
-@lru_cache(maxsize=1)
-def _source_index():
-    """Every file in llm/ with the line range of each function, class and method, so the guide
-    can show the real code next to the text that explains it (never a retyped copy)."""
-    files = {}
-    for path in sorted((ROOT / "llm").glob("*.py")):
-        text = path.read_text()
-        if not text.strip():
-            continue
-        symbols = {}
-
-        def walk(body, prefix=""):
-            for node in body:
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                    first = min([node.lineno] + [d.lineno for d in node.decorator_list])
-                    symbols[prefix + node.name] = [first, node.end_lineno]
-                    if isinstance(node, ast.ClassDef):
-                        walk(node.body, prefix + node.name + ".")
-
-        walk(ast.parse(text).body)
-        files[f"llm/{path.name}"] = {"text": text, "symbols": symbols}
-    return {"repo": REPO_URL, "branch": "main", "files": files}
-
-
 @app.get("/api/source")
 def source():
-    return _source_index()
+    return source_index(REPO_URL)
 
 
 # per-visitor rate limit for the API in public mode: a sliding one-minute window, in memory (one process)

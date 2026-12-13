@@ -221,7 +221,7 @@ export function installTooltips() {
   // Clicking a term navigates away, which removes the link before any mouseout fires, so hide explicitly.
   const hide = () => { cur = null; tip.classList.remove('show'); };
   document.addEventListener('click', (e) => { if (e.target.closest?.('.term')) hide(); }, true);
-  window.addEventListener('hashchange', hide);
+  window.addEventListener('popstate', hide);
   document.getElementById('main')?.addEventListener('scroll', hide, { passive: true });
   window.addEventListener('blur', hide);
   document.addEventListener('mouseover', (e) => {

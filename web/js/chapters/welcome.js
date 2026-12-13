@@ -2,6 +2,7 @@ import { T } from '../glossary.js';
 import { html, h, callout, deeper, guardModel, tldr, recap, aside, formula, src, roadmap } from '../ui.js';
 import { post, hasModel, state } from '../api.js';
 import { stack3d } from '../viz/stack3d.js';
+import { navigate } from '../router.js';
 
 export default {
   async render(root) {
@@ -80,7 +81,7 @@ Training your own runs is turned off here. To train, <a href="${REPO}" target="_
 <pre><code>python -m llm.pipeline        # data → tokenizer → pretrain → SFT → GRPO
 python -m llm.server          # http://localhost:8000</code></pre>
 <h2>The code</h2>
-<p>Seven Python files. The model and all of its training come to about 1,300 lines; the rest is the small web server. The chapters show the relevant pieces as you go. You can also <a href="#/code">read every file here</a>, or on <a href="${REPO}" target="_blank" rel="noopener">GitHub</a>.</p>
+<p>Eight Python files. The model and all of its training come to about 1,300 lines; the rest is the small web server. The chapters show the relevant pieces as you go. You can also <a href="#/code">read every file here</a>, or on <a href="${REPO}" target="_blank" rel="noopener">GitHub</a>.</p>
 <table class="t">
 <tr><th>file</th><th>what it holds</th></tr>
 <tr><td><a href="#/code/data.py"><code>llm/data.py</code></a></td><td>the TinyWorld generator, chat data, and the arithmetic verifier used as the RL reward</td></tr>
@@ -101,7 +102,7 @@ ${deeper([
   ['Stanford CS336: Language Modeling from Scratch', 'https://cs336.stanford.edu/', 'a university course going much deeper into systems and scaling'],
 ], 'Companions')}
 `;
-    root.querySelectorAll('[data-go]').forEach(el => el.onclick = (e) => { if (e.target.closest('a')) return; location.hash = `#/${el.dataset.go}`; });
+    root.querySelectorAll('[data-go]').forEach(el => el.onclick = (e) => { if (e.target.closest('a')) return; navigate(el.dataset.go); });
     const hero = root.querySelector('#hero');
     if (!hasModel()) { hero.innerHTML = ''; hero.style.height = 'auto'; guardModel(hero); return; }
     try {

@@ -9,6 +9,7 @@ const FILES = [
   ['pipeline.py', 'The three training loops (pretraining, fine-tuning, RL) plus checkpoints and metrics.', ['pretrain', 'sft', 'rl']],
   ['infer.py', 'Generation with a KV cache, and the temperature / top-k / top-p / min-p filters.', ['sampling', 'inference']],
   ['server.py', 'The small web API this page calls to run the model.', []],
+  ['source.py', 'Finds the code shown on these pages: every function and class in llm/, with its line range.', []],
 ];
 const CH = { tokens: 'Text → tokens', attention: 'Attention', mlp: 'MLPs & neurons', forward: 'Trace a forward pass', sampling: 'Logits, softmax & sampling',
   loss: 'Loss & gradient descent', pretrain: 'Pretraining', sft: 'Supervised fine-tuning', rl: 'RL with verifiable rewards', inference: 'Inference & serving' };

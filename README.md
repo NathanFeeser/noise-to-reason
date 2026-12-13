@@ -87,9 +87,24 @@ llm/model.py       the transformer, with trace=True hooks for every intermediate
 llm/optim.py       Muon, AdamW groups, WSD schedule
 llm/infer.py       KV-cache generation, sampling filters, batched group sampling
 llm/pipeline.py    pretrain → SFT → GRPO, checkpoints + metrics in runs/<name>/
-llm/server.py      local API used by the web app
+llm/server.py      local API used by the web app; also serves each page at a real address with its own <head> tags
+llm/source.py      finds the code the guide shows in place (functions and classes with their line ranges)
 web/               static front end (vanilla JS modules, Three.js, KaTeX; vendored, no build step)
 ```
+
+## Being found by search engines
+
+Every page has a real address (`/attention`, `/glossary/kv_cache`); old `/#/attention` links still work. So that search
+engines and link previews see real text without running JavaScript, the server sends each page with its own title,
+description and social tags, and with the chapter's text already in the HTML. That text lives in `web/prerender.json`:
+
+```bash
+node scripts/prerender.mjs            # rebuild it after editing any chapter (the deploy script does this too)
+node scripts/prerender.mjs --check    # is it up to date?
+```
+
+Page titles and descriptions are in `web/js/pages.js`. The server also serves `/robots.txt` and `/sitemap.xml`.
+The wider plan (new page types, launch, measurement) is in [docs/seo-content-plan.md](docs/seo-content-plan.md).
 
 ## Notes
 

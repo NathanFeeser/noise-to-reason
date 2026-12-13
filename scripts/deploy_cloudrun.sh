@@ -13,6 +13,10 @@ REGION="${2:-us-central1}"   # us-central1, us-east1 and us-west1 are in the fre
 SERVICE=llm-atlas   # the original name; kept because noisetoreason.com is mapped to this service
 cd "$(dirname "$0")/.."
 
+# Search engines read the pre-rendered text of each page (web/prerender.json). Rebuild it so it matches the chapters.
+node scripts/prerender.mjs >/dev/null
+git diff --quiet -- web/prerender.json || echo "note: web/prerender.json changed; commit it after this deploy."
+
 gcloud config set project "$PROJECT" >/dev/null
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com
 
